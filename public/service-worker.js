@@ -92,15 +92,19 @@ self.addEventListener('fetch', (e) => {
   if (url.host.includes('googleapis') && !/firebasestorage/.test(url.host)) return;
 
   // Images → stale-while-revalidate (includes Firebase Storage + Stream thumbs).
-  const isImage = request.destination === 'image'
-    || /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(url.pathname)
-    || /firebasestorage|cloudflarestream\.com|videodelivery\.net/.test(url.host);
-  if (isImage) { e.respondWith(staleWhileRevalidate(request, IMG_CACHE)); return; }
+  // Image-ELEMENT loads only (destination 'image') use the image cache. A plain
+  // JS fetch() of an image URL — e.g. the WhatsApp share reading bytes into a
+  // File — must NEVER be served the cached cross-origin OPAQUE response, because
+  // JS cannot read opaque bytes (it would attach empty/invalid images). Those
+  // fetches fall through to network-first (a real, readable CORS response).
+  if (request.destination === 'image') { e.respondWith(staleWhileRevalidate(request, IMG_CACHE)); return; }
 
   // Content-hashed static assets → cache-first.
   if (/\/static\/(js|css|media)\//.test(url.pathname)) { e.respondWith(cacheFirst(request, CACHE)); return; }
 
-  // Everything else (index.html, navigations) → network-first.
+  // Everything else (index.html, navigations, JS image fetches) → network-first.
+  // For cross-origin reads (share) we must NOT serve from cache — go to network
+  // and only fall back to cache when truly offline.
   e.respondWith(
     fetch(request)
       .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(request, copy)).catch(() => {}); return res; })
