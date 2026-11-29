@@ -9,6 +9,7 @@ import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   toggleTask, taskDueSoon,
 } from '../utils/followups';
+import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
 import { IcBack } from '../components/Icons';
 
@@ -77,7 +78,7 @@ export default function FollowupDetail() {
         <h1 style={{ flex: 1, minWidth: 0 }}>Order {f.jewelCamNumber}</h1>
         {f.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
         {f.status === 'complete'
-          ? <span className="badge" style={{ background: '#22c55e1a', color: '#22c55e' }}><span className="dot" style={{ background: '#22c55e' }} /> Complete</span>
+          ? <span className="badge" style={{ background: `${STAGE_COLORS.ready_npd}1a`, color: STAGE_COLORS.ready_npd }}><span className="dot" style={{ background: STAGE_COLORS.ready_npd }} /> Complete</span>
           : <span className={`badge ${f.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{f.checkedToday ? '✓ Checked' : 'Pending'}</span>}
       </div>
 

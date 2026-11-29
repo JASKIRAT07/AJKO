@@ -7,6 +7,7 @@ import {
 import { setStage } from '../utils/actions';
 import { shareOrder } from '../utils/share';
 import { getStreamPlayback, streamThumbUrl } from '../utils/stream';
+import { stageGlowStyle } from '../utils/stageColors';
 import { UrgencyBadge, EditedBadge } from './Badges';
 import StagePipeline from './StagePipeline';
 import MediaStrip from './MediaStrip';
@@ -59,7 +60,8 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
   const { profile, isVendor, isAdmin, isTeam } = useAuth();
   const nav = useNavigate();
   const urg = order.urgency;
-  const glow = urg?.overdue ? 'glow-red' : stageInfo(order.stage).glow;
+  const overdue = !!urg?.overdue;
+  const stageColor = stageInfo(order.stage).color;
   const ownChannel = order.channelId === profile?.channelId;
   const canAct = isAdmin || isTeam || (isVendor && ownChannel);
   const canShare = isVendor || isAdmin; // team members cannot share
@@ -80,7 +82,7 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
   };
 
   return (
-    <div className={`card card-order ${glow}`} style={{ marginBottom: 10 }}>
+    <div className={`card card-order ${overdue ? 'glow-red' : 'stage-glow'}`} style={overdue ? { marginBottom: 10 } : { marginBottom: 10, ...stageGlowStyle(stageColor) }}>
       {/* Line 1: AJKO order number · View details (centre) · status badge */}
       <div className="oc-top">
         <div className="order-no" onClick={go} style={{ cursor: 'pointer' }}>{order.appOrderNo}</div>

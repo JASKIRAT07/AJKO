@@ -1,17 +1,18 @@
 // Shared formatting + business-logic helpers for AJKO
+import { STAGE_COLORS } from './stageColors';
 
 // Display labels match the Follow-up screen's stage names. The KEYS are
 // unchanged, so existing orders keep their stored stage exactly — only the text
 // shown to users changed. `ready_npd` is a NEW final stage (bright green),
 // appended after Shop ready (handedover). No existing order is auto-moved.
 export const STAGES = {
-  new: { key: 'new', label: 'Team processed', color: '#9ca3af', glow: 'glow-new' },
-  newedited: { key: 'newedited', label: 'Team processed (Edited)', color: '#8a5a2b', glow: 'glow-new' },
-  inprogress: { key: 'inprogress', label: 'Vendor processed', color: '#3b82f6', glow: 'glow-blue' },
-  ready: { key: 'ready', label: 'Vendor ready', color: '#22c55e', glow: 'glow-green' },
-  handedover: { key: 'handedover', label: 'Shop ready', color: '#14b8a6', glow: 'glow-teal' },
-  rework: { key: 'rework', label: 'Rework', color: '#f59e0b', glow: 'glow-amber' },
-  ready_npd: { key: 'ready_npd', label: 'Ready NPD', color: '#22c55e', glow: 'glow-green' },
+  new: { key: 'new', label: 'Team processed', color: STAGE_COLORS.team_processed, glow: 'glow-new' },
+  newedited: { key: 'newedited', label: 'Team processed (Edited)', color: STAGE_COLORS.team_processed, glow: 'glow-new' },
+  inprogress: { key: 'inprogress', label: 'Vendor processed', color: STAGE_COLORS.vendor_processed, glow: 'glow-blue' },
+  ready: { key: 'ready', label: 'Vendor ready', color: STAGE_COLORS.vendor_ready, glow: 'glow-green' },
+  handedover: { key: 'handedover', label: 'Shop ready', color: STAGE_COLORS.shop_ready, glow: 'glow-teal' },
+  rework: { key: 'rework', label: 'Rework', color: STAGE_COLORS.rework, glow: 'glow-amber' },
+  ready_npd: { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd, glow: 'glow-green' },
 };
 
 // Linear pipeline (rework + newedited are off-path, handled separately).

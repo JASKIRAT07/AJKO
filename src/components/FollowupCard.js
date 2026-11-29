@@ -5,6 +5,7 @@ import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_STAGES, logAction, jewelCamId,
 } from '../utils/followups';
+import { stageGlowStyle } from '../utils/stageColors';
 
 // Small stage pill — used on sub-items and the detail view.
 export function FuChip({ stageKey, small }) {
@@ -112,7 +113,7 @@ function FollowupCard({ followup, actor }) {
   const onTakeAction = () => (items.length === 1 ? setActing(items[0].letter) : go());
 
   return (
-    <div className={`card fu-card2 ${followup.attention ? 'fu-attention' : ''}`} style={{ background: `${stageColor}10`, marginBottom: 10 }}>
+    <div className={`card fu-card2 stage-glow ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10, ...stageGlowStyle(stageColor) }}>
       <div className="fu2-head" onClick={go}>
         <div className="fu2-head-l">
           <div className="fu2-jk">

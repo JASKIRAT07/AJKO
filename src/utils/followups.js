@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { toDate, STAGE_ORDER } from './format';
+import { STAGE_COLORS } from './stageColors';
 
 // Default owner for every newly-opened follow-up order (resolved to a user id
 // where possible by the screen; name is the stable fallback).
@@ -24,12 +25,12 @@ export function numOf(jc) {
 // ---- Fixed follow-up stages (with colors) --------------------------------
 // Everything except the final "Ready NPD" counts as "open".
 export const FU_STAGES = [
-  { key: 'new_order', label: 'New order', color: '#3b82f6' }, // blue
-  { key: 'team_processed', label: 'Team processed', color: '#eab308' }, // yellow
-  { key: 'vendor_processed', label: 'Vendor processed', color: '#a855f7' }, // purple
-  { key: 'vendor_ready', label: 'Vendor ready', color: '#14b8a6' }, // teal
-  { key: 'shop_ready', label: 'Shop ready', color: '#f59e0b' }, // amber
-  { key: 'ready_npd', label: 'Ready NPD', color: '#22c55e' }, // green (complete)
+  { key: 'new_order', label: 'New order', color: STAGE_COLORS.new_order },
+  { key: 'team_processed', label: 'Team processed', color: STAGE_COLORS.team_processed },
+  { key: 'vendor_processed', label: 'Vendor processed', color: STAGE_COLORS.vendor_processed },
+  { key: 'vendor_ready', label: 'Vendor ready', color: STAGE_COLORS.vendor_ready },
+  { key: 'shop_ready', label: 'Shop ready', color: STAGE_COLORS.shop_ready },
+  { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd }, // green = complete
 ];
 export const FU_STAGE_KEYS = FU_STAGES.map((s) => s.key);
 export const FU_DONE = 'ready_npd';

@@ -10,6 +10,7 @@ import {
   FU_CONFIG_ID, readConfig, setLatestJewelCam, planAutoOpen, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
+import { STAGE_COLORS } from '../utils/stageColors';
 import FollowupCard from '../components/FollowupCard';
 import BottomNav from '../components/BottomNav';
 import { IcSearch, IcPlus } from '../components/Icons';
@@ -295,7 +296,7 @@ function MapGrid({ grid, byNum, onTile }) {
       <div className="fu-grid">
         {grid.range.map((n) => {
           const f = byNum[n];
-          const color = f ? (f.status === 'complete' ? '#22c55e' : fuStage(f.repStage).color) : '#d6d3d1';
+          const color = f ? (f.status === 'complete' ? STAGE_COLORS.ready_npd : fuStage(f.repStage).color) : STAGE_COLORS.not_opened;
           return (
             <button key={n} type="button" className="fu-tile" style={{ background: color, color: f ? '#fff' : '#57534e' }} title={String(n)} onClick={() => onTile(n)}>
               {n}
@@ -304,9 +305,9 @@ function MapGrid({ grid, byNum, onTile }) {
         })}
       </div>
       <div className="fu-legend">
-        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: '#d6d3d1' }} />Unopened</span>
+        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: STAGE_COLORS.not_opened }} />Unopened</span>
         {FU_OPEN_STAGES.map((s) => <span key={s.key} className="fu-leg"><span className="fu-leg-dot" style={{ background: s.color }} />{s.label}</span>)}
-        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: '#22c55e' }} />Done · NPD</span>
+        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: STAGE_COLORS.ready_npd }} />Done · NPD</span>
       </div>
     </div>
   );
