@@ -850,3 +850,38 @@ body {
 .fu-urgent-btn:active { transform: scale(.97); }
 
 .fu-stage-chips { margin-top: 2px; }
+
+/* ===== Order Follow-up — Feature 4 compact card ======================== */
+.fu-card2 { padding: 12px 13px; }
+.fu2-head { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.fu2-head-l { flex: 1; min-width: 0; }
+.fu2-jk { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.fu2-jk-label { font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+.fu2-num { font-size: 20px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; }
+.fu2-item { font-size: 15px; font-weight: 700; color: var(--ink); }
+.fu2-nick { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin-top: 2px; }
+.fu2-head-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.fu2-check { padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; white-space: nowrap; }
+.fu2-check.pending { background: #fee2e2; color: #dc2626; }
+.fu2-check.done { background: #dcfce7; color: #16a34a; }
+.fu2-due { font-size: 15px; font-weight: 800; color: var(--ink); }
+.fu2-strip { height: 5px; border-radius: 99px; margin: 9px 0; width: 100%; }
+.fu2-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; cursor: pointer; }
+.fu2-ao { font-size: 15px; font-weight: 800; color: var(--primary-dark); font-family: var(--font-mono); }
+.fu2-supplier { font-size: 15px; font-weight: 700; color: var(--ink); }
+.fu2-actions { display: flex; gap: 8px; margin-top: 11px; }
+.fu2-take { flex: 1; background: var(--primary); color: #fff; padding: 9px; font-size: 14px; }
+.fu2-open { flex: 0 0 auto; padding: 9px 24px; background: var(--card); color: var(--ink); border: 1.5px solid var(--line); font-size: 14px; }
+
+/* ===== Order Follow-up — Feature 3 order map grid ====================== */
+.fu-grid-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-size: 14px; font-weight: 700; color: var(--ink-soft); }
+.fu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 5px; }
+.fu-tile {
+  height: 40px; border: none; border-radius: 8px; font-size: 11px; font-weight: 800;
+  font-family: var(--font-mono); cursor: pointer; display: grid; place-items: center;
+  overflow: hidden; line-height: 1;
+}
+.fu-tile:active { transform: scale(.9); }
+.fu-legend { display: flex; flex-wrap: wrap; gap: 9px 14px; margin-top: 16px; }
+.fu-leg { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-soft); font-weight: 600; }
+.fu-leg-dot { width: 11px; height: 11px; border-radius: 3px; }

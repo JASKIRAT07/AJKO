@@ -1,30 +1,29 @@
 import { memo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { initials, formatDate } from '../utils/format';
+import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_STAGES, logAction, jewelCamId,
 } from '../utils/followups';
 
-// Small stage pill — used on cards, sub-items and the detail view.
+// Small stage pill — used on sub-items and the detail view.
 export function FuChip({ stageKey, small }) {
   const s = fuStage(stageKey);
   return (
-    <span className="badge" style={{ background: `${s.color}1a`, color: s.color, ...(small ? { fontSize: 10.5, padding: '3px 8px' } : {}) }}>
+    <span className="badge" style={{ background: `${s.color}1a`, color: s.color, ...(small ? { fontSize: 11, padding: '3px 8px' } : {}) }}>
       <span className="dot" style={{ background: s.color }} /> {s.label}
     </span>
   );
 }
 
-// Per-item "Take action" window. The item is already selected (no picker) — the
-// window is opened from that item's own button. Rendered via a PORTAL to
-// <body> so its position:fixed overlay never resolves against a transformed
-// ancestor card (which previously made it render as a blank/white screen).
+// Per-item "Take action" window. The item is already selected (no picker).
+// Rendered via a PORTAL to <body> so its fixed overlay never resolves against a
+// transformed ancestor card (which otherwise rendered it as a blank screen).
 export function ActionModal({ followup, itemLetter, actor, onClose }) {
   const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
   const [action, setAction] = useState('');
   const [result, setResult] = useState('');
-  const [newStage, setNewStage] = useState(''); // '' = no change
+  const [newStage, setNewStage] = useState('');
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +50,7 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
     <div className="modal-back" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3 style={{ marginTop: 0 }}>Take action · {followup.jewelCamNumber} item {item ? item.letter : itemLetter}</h3>
-        {item && <p className="faint" style={{ marginTop: -6, fontSize: 12.5 }}>{item.name}</p>}
+        {item && item.name && <p className="faint" style={{ marginTop: -6, fontSize: 13 }}>{item.name}</p>}
 
         <div className="section-title" style={{ marginTop: 4 }}>What did you do?</div>
         <div className="pill-row" style={{ marginBottom: 6 }}>
@@ -96,73 +95,53 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   );
 }
 
-function dueLabel(dueMs) {
-  if (typeof dueMs !== 'number') return null;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.round((new Date(dueMs).setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
-  if (diff < 0) return { text: `${Math.abs(diff)}d overdue`, color: '#ef4444' };
-  if (diff === 0) return { text: 'Due today', color: '#f97316' };
-  if (diff <= 3) return { text: `${diff}d left`, color: '#f59e0b' };
-  return { text: formatDate(dueMs), color: 'var(--ink-faint)' };
-}
-
 function FollowupCard({ followup, actor }) {
   const nav = useNavigate();
-  const [acting, setActing] = useState(null); // itemLetter being acted on
+  const [acting, setActing] = useState(null);
   const items = followup.items || [];
   const multi = items.length > 1;
-  const headline = followup.nickname || (multi ? `${items.length} items` : (items[0]?.name || '—'));
-  const due = dueLabel(followup.dueMs);
+  const stageColor = fuStage(followup.repStage).color;
+  const checked = followup.checkedToday;
+  const itemName = multi ? `${items.length} items` : (items[0]?.name || '');
+  const aos = [...new Set(items.map((it) => it.appOrderNo).filter(Boolean))].join(', ');
+  const suppliers = [...new Set(items.map((it) => it.supplierCode).filter(Boolean))].join(', ');
+  const dueTxt = typeof followup.dueMs === 'number' ? formatDate(followup.dueMs) : '';
   const openTasks = followup.openTasks || [];
+
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
-  // Single-item orders act directly; multi-item orders open detail (per-item
-  // action buttons live there — no whole-order action that hits every item).
   const onTakeAction = () => (items.length === 1 ? setActing(items[0].letter) : go());
 
   return (
-    <div className={`card fu-card fu-card--${followup.repStage} ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10 }}>
-      <div onClick={go} style={{ cursor: 'pointer' }}>
-        <div className="fu-card-top">
-          <span className="fu-title">
-            {followup.jewelCamNumber}
-            <span className="fu-title-sub"> · {headline}</span>
-          </span>
-          {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
-          {followup.status === 'complete'
-            ? <span className="badge" style={{ background: '#22c55e1a', color: '#22c55e' }}><span className="dot" style={{ background: '#22c55e' }} /> Complete</span>
-            : <span className={`badge ${followup.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{followup.checkedToday ? '✓ Checked' : 'Pending'}</span>}
-        </div>
-
-        <div className="fu-meta">
-          <span>Store #{followup.jewelCamNumber}</span>
-          {followup.nickname && !multi && items[0] && <span>{items[0].name}</span>}
-          {followup.assignee && (
-            <span className="fu-assignee" title={followup.assignee}>{initials(followup.assignee)}</span>
-          )}
-          {due && <span style={{ color: due.color, fontWeight: 700 }}>{due.text}</span>}
-          {openTasks.length > 0 && (
-            <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length} task{openTasks.length > 1 ? 's' : ''}</span>
-          )}
-        </div>
-
-        {multi ? (
-          <div className="fu-subitems">
-            {items.map((it) => (
-              <div key={it.letter} className="fu-subitem">
-                <span className="fu-letter">{it.letter}</span>
-                <span className="fu-subname">{it.name}</span>
-                <FuChip stageKey={it.stage} small />
-              </div>
-            ))}
+    <div className={`card fu-card2 ${followup.attention ? 'fu-attention' : ''}`} style={{ background: `${stageColor}10`, marginBottom: 10 }}>
+      <div className="fu2-head" onClick={go}>
+        <div className="fu2-head-l">
+          <div className="fu2-jk">
+            <span className="fu2-jk-label">Jewelkam order ·</span>
+            <span className="fu2-num">{followup.jewelCamNumber}</span>
+            {itemName && <span className="fu2-item">{itemName}</span>}
+            {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           </div>
-        ) : (
-          <div style={{ marginTop: 10 }}><FuChip stageKey={items[0]?.stage || 'new_order'} /></div>
-        )}
+          {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
+        </div>
+        <div className="fu2-head-r">
+          {followup.status === 'complete'
+            ? <span className="fu2-check done">Complete · Ready NPD</span>
+            : <span className={`fu2-check ${checked ? 'done' : 'pending'}`}>Today’s check · {checked ? 'Done' : 'Pending'}</span>}
+          {dueTxt && <span className="fu2-due">{dueTxt}</span>}
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={go}>Open →</button>
-        <button className="btn btn-primary" style={{ flex: 1 }} onClick={onTakeAction}>Take action</button>
+      <div className="fu2-strip" style={{ background: stageColor }} onClick={go} />
+
+      <div className="fu2-sub" onClick={go}>
+        <span className="fu2-ao">{aos || '—'}</span>
+        {suppliers && <span className="fu2-supplier">{suppliers}</span>}
+        {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
+      </div>
+
+      <div className="fu2-actions">
+        <button className="btn fu2-take" onClick={onTakeAction}>Take action</button>
+        <button className="btn fu2-open" onClick={go}>Open</button>
       </div>
 
       {acting && <ActionModal followup={followup} itemLetter={acting} actor={actor} onClose={() => setActing(null)} />}

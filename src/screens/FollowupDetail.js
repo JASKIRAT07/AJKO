@@ -37,6 +37,13 @@ export default function FollowupDetail() {
   // Keep the nickname input in sync with the stored value (incl. after a save).
   useEffect(() => { setNick(storedNick); }, [storedNick]);
   const assignable = users.filter((u) => u.role === 'team' || u.role === 'admin');
+  // Resolve the current assignee to a selectable id even if only a name is
+  // stored (e.g. the default "Harpreet" created before users loaded).
+  const curAssigneeId = useMemo(() => {
+    if (f && f.assigneeId) return f.assigneeId;
+    if (f && f.assignee) { const u = assignable.find((x) => x.name === f.assignee); if (u) return u.id; }
+    return '';
+  }, [f, assignable]);
   const history = useMemo(() => [...((f && f.history) || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)), [f]);
   const openTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => !t.done), [f]);
   const doneTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => t.done), [f]);
@@ -75,10 +82,16 @@ export default function FollowupDetail() {
       </div>
 
       <div className="screen screen-pad-bottom">
-        {/* Assignee */}
-        <div className="card card-tight" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-          {f.assignee && <span className="fu-assignee" style={{ width: 30, height: 30 }}>{initials(f.assignee)}</span>}
-          <select className="select" style={{ flex: 1 }} value={f.assigneeId || ''} onChange={onAssign}>
+        {/* Assignee — always shown, with a working reassign control */}
+        <div className="card card-tight" style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="fu-assignee" style={{ width: 34, height: 34, fontSize: 13 }}>{initials(f.assignee || '?')}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="fu-filter-label" style={{ marginBottom: 2 }}>Assigned to</div>
+              <div style={{ fontWeight: 800, fontSize: 15 }}>{f.assignee || 'Unassigned'}</div>
+            </div>
+          </div>
+          <select className="select" style={{ marginTop: 10 }} value={curAssigneeId} onChange={onAssign}>
             <option value="">Unassigned</option>
             {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}{u.code ? ` · ${u.code}` : ''}</option>)}
           </select>

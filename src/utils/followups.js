@@ -3,10 +3,23 @@
 // them) and keeps all its own state in `orderFollowups`. The follow-up stage
 // list below is INDEPENDENT of the order pipeline (src/utils/format.js STAGES).
 import {
-  doc, getDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
+  doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { toDate, STAGE_ORDER } from './format';
+
+// Default owner for every newly-opened follow-up order (resolved to a user id
+// where possible by the screen; name is the stable fallback).
+export const DEFAULT_ASSIGNEE_NAME = 'Harpreet';
+// Reserved doc id in orderFollowups that holds the latest-Jewel-Cam config
+// (not a real order — filtered out of every list/grid).
+export const FU_CONFIG_ID = '__config';
+
+// Parse the numeric part of a Jewel Cam number (NaN when it has no digits).
+export function numOf(jc) {
+  const n = parseInt(String(jc || '').replace(/\D/g, ''), 10);
+  return Number.isFinite(n) ? n : NaN;
+}
 
 // ---- Fixed follow-up stages (with colors) --------------------------------
 // Everything except the final "Ready NPD" counts as "open".
@@ -189,8 +202,9 @@ function orderToItem(order, letter, supplierCode) {
 // `syncedIds` is a Set of order ids already mirrored THIS session — it guards
 // the window between a successful write and the snapshot catching up, so a
 // re-run never double-creates a doc or double-appends an item.
-export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds) {
+export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds, defaultAssignee) {
   const seen = syncedIds || new Set();
+  const da = defaultAssignee || {};
   const ordersById = {};
   const groups = {};
   for (const o of orders || []) {
@@ -216,8 +230,8 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         jewelCamNumber: g.num,
         items,
         dueDate: earliestDue(items),
-        assignee: '',
-        assigneeId: '',
+        assignee: da.name || DEFAULT_ASSIGNEE_NAME,
+        assigneeId: da.id || '',
         history: [],
         lastCheckedDate: null,
         status: deriveStatus(items),
@@ -241,13 +255,32 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         }
         return it;
       });
-      // (b) Append any AJKO items not yet present.
+      // (b) Merge each AJKO order not yet represented. Feature 2: if the card
+      //     has a stub (a manual/series item with no AJKO order), FILL that same
+      //     item with the AJKO supplier/channel + AO number — never a 2nd card
+      //     and never a duplicate item. Only a genuinely new piece is appended.
       const missing = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
-      if (missing.length) {
-        const added = missing.map((o, i) => orderToItem(o, letterAt(items.length + i), supplierCodeOf(o.channelId)));
-        items = [...items, ...added];
+      for (const o of missing) {
+        const stubIdx = items.findIndex((it) => it.source !== 'ajko' && !it.orderId);
+        if (stubIdx >= 0) {
+          const stub = items[stubIdx];
+          const odue = ms(o.dueDate);
+          items = items.map((it, i) => (i === stubIdx ? {
+            ...it,
+            name: stub.name && stub.name.trim() ? stub.name : (o.itemName || '—'),
+            stage: mapOrderStage(o.stage),
+            channel: 'AJKO',
+            supplierCode: supplierCodeOf(o.channelId) || stub.supplierCode || '',
+            source: 'ajko',
+            orderId: o.id,
+            appOrderNo: o.appOrderNo || '',
+            dueDate: odue != null ? odue : it.dueDate,
+          } : it));
+        } else {
+          items = [...items, orderToItem(o, letterAt(items.length), supplierCodeOf(o.channelId))];
+        }
         changed = true;
-        missing.forEach((o) => willMark.push(o.id));
+        willMark.push(o.id);
       }
       if (changed) {
         ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), {
@@ -286,60 +319,61 @@ export function unopenedAjkoCount(orders, followups) {
 // Adds an item to the Jewel Cam order's follow-up doc (creating it if the
 // number is new). Every order open in Jewel Cam can live here.
 export async function addManualItem({
-  jewelCamNumber, itemName, channel, supplierCode, dueDate,
+  jewelCamNumber, itemName, dueDate, stage, channel, supplierCode, nickname, assignee,
 }) {
   const num = String(jewelCamNumber || '').trim();
   if (!num) throw new Error('Jewel Cam order number is required.');
   if (!itemName || !itemName.trim()) throw new Error('Item name is required.');
+  if (!dueDate) throw new Error('Due date is required.');
+  const st = stage || 'new_order';
+  // Supplier + where-processed are only meaningful (and required) once the order
+  // is past New order — a New order hasn't been processed anywhere yet.
+  if (st !== 'new_order') {
+    if (!supplierCode || !supplierCode.trim()) throw new Error('Supplier code is required for this stage.');
+    if (!channel || !channel.trim()) throw new Error('Where processed is required for this stage.');
+  }
   const id = jewelCamId(num);
   const ref = doc(db, 'orderFollowups', id);
-  const dueMs = dueDate ? new Date(dueDate).getTime() : null;
+  const dueMs = new Date(dueDate).getTime();
+  const da = assignee || {};
+  const newItem = (letter) => ({
+    letter,
+    name: itemName.trim(),
+    stage: st,
+    channel: st === 'new_order' ? '' : (channel || 'Other'),
+    supplierCode: st === 'new_order' ? '' : (supplierCode || ''),
+    source: 'manual',
+    orderId: null,
+    appOrderNo: '',
+    dueDate: dueMs,
+    lastCheckedDate: null,
+  });
 
   const snap = await getDoc(ref);
   if (snap.exists()) {
     const base = snap.data().items || [];
-    const item = {
-      letter: letterAt(base.length),
-      name: itemName.trim(),
-      stage: 'new_order',
-      channel: channel || 'Other',
-      supplierCode: supplierCode || '',
-      source: 'manual',
-      orderId: null,
-      appOrderNo: '',
-      dueDate: dueMs,
-      lastCheckedDate: null,
-    };
-    const items = [...base, item];
+    const items = [...base, newItem(letterAt(base.length))];
     const ds = items.map((it) => it.dueDate).filter((x) => typeof x === 'number');
-    await updateDoc(ref, {
+    const patch = {
       items,
       dueDate: ds.length ? Math.min(...ds) : null,
       status: deriveStatus(items),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (nickname && nickname.trim() && !snap.data().nickname) patch.nickname = nickname.trim();
+    await updateDoc(ref, patch);
   } else {
-    const items = [{
-      letter: 'A',
-      name: itemName.trim(),
-      stage: 'new_order',
-      channel: channel || 'Other',
-      supplierCode: supplierCode || '',
-      source: 'manual',
-      orderId: null,
-      appOrderNo: '',
-      dueDate: dueMs,
-      lastCheckedDate: null,
-    }];
+    const items = [newItem('A')];
     await setDoc(ref, {
       jewelCamNumber: num,
       items,
       dueDate: dueMs,
-      assignee: '',
-      assigneeId: '',
+      nickname: (nickname || '').trim(),
+      assignee: da.name || DEFAULT_ASSIGNEE_NAME,
+      assigneeId: da.id || '',
       history: [],
       lastCheckedDate: null,
-      status: 'open',
+      status: deriveStatus(items),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -503,7 +537,7 @@ export async function markItemReadyNpdForOrder(order) {
       jewelCamNumber: num,
       items,
       dueDate: null,
-      assignee: '',
+      assignee: DEFAULT_ASSIGNEE_NAME,
       assigneeId: '',
       history: [],
       lastCheckedDate: now,
@@ -521,4 +555,109 @@ export async function setFollowupAssignee(followupId, { id, name }) {
     assignee: name || '',
     updatedAt: serverTimestamp(),
   });
+}
+
+// ---- Feature 1: latest Jewel Cam number + auto-open the missing series ----
+// The config lives in a reserved doc inside orderFollowups (so no rules change).
+export function readConfig(rawFollowups) {
+  const c = (rawFollowups || []).find((f) => f.id === FU_CONFIG_ID);
+  return { latestJewelCam: c && typeof c.latestJewelCam === 'number' ? c.latestJewelCam : null };
+}
+
+export async function setLatestJewelCam(n, actor) {
+  const N = numOf(n);
+  if (!Number.isFinite(N)) throw new Error('Enter a valid number.');
+  await setDoc(doc(db, 'orderFollowups', FU_CONFIG_ID), {
+    latestJewelCam: N,
+    _config: true,
+    updatedAt: serverTimestamp(),
+    updatedBy: actor?.name || actor?.code || '',
+  }, { merge: true });
+  return N;
+}
+
+// Compute (without writing) which numbers in [lowest-tracked .. N] have NO
+// follow-up order yet, and how many already exist (and are therefore skipped).
+export function planAutoOpen(followups, latestN) {
+  const N = numOf(latestN);
+  if (!Number.isFinite(N)) return { toOpen: [], skipped: 0, start: null, N: null };
+  const nums = (followups || [])
+    .filter((f) => f.id !== FU_CONFIG_ID)
+    .map((f) => numOf(f.jewelCamNumber))
+    .filter((n) => Number.isFinite(n));
+  const existing = new Set(nums);
+  const start = nums.length ? Math.min(Math.min(...nums), N) : N;
+  const toOpen = [];
+  let skipped = 0;
+  for (let n = start; n <= N; n += 1) {
+    if (existing.has(n)) skipped += 1; else toOpen.push(n);
+  }
+  return { toOpen, skipped, start, N };
+}
+
+// Create a "New order" placeholder for each missing number. NO-OVERLAP: a fresh
+// existence check right before writing guarantees we never overwrite or
+// duplicate an existing order. Returns { opened, skipped }.
+export async function autoOpenMissing(toOpen, assignee) {
+  if (!toOpen || !toOpen.length) return { opened: 0, skipped: 0 };
+  const snap = await getDocs(collection(db, 'orderFollowups'));
+  const present = new Set(snap.docs.map((d) => d.id));
+  const nums = toOpen.filter((n) => !present.has(jewelCamId(String(n)))); // skip any that now exist
+  const placeholder = {
+    items: [{
+      letter: 'A', name: '', stage: 'new_order', channel: '', supplierCode: '',
+      source: 'series', orderId: null, appOrderNo: '', dueDate: null, lastCheckedDate: null,
+    }],
+    dueDate: null,
+    assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
+    assigneeId: (assignee && assignee.id) || '',
+    history: [],
+    lastCheckedDate: null,
+    status: 'open',
+    autoOpened: true,
+  };
+  let opened = 0;
+  for (let i = 0; i < nums.length; i += 400) {
+    const chunk = nums.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const n of chunk) {
+      const numStr = String(n);
+      batch.set(doc(db, 'orderFollowups', jewelCamId(numStr)), {
+        jewelCamNumber: numStr,
+        ...placeholder,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit(); // eslint-disable-line no-await-in-loop
+    opened += chunk.length;
+  }
+  return { opened, skipped: toOpen.length - nums.length };
+}
+
+// Open ONE bare number on demand (grid "grey tile" tap) — create-if-absent,
+// never overwrite. Returns the doc id.
+export async function openSeriesNumber(num, assignee) {
+  const numStr = String(num).trim();
+  const id = jewelCamId(numStr);
+  const ref = doc(db, 'orderFollowups', id);
+  const snap = await getDoc(ref);
+  if (snap.exists()) return id; // already exists — do nothing
+  await setDoc(ref, {
+    jewelCamNumber: numStr,
+    items: [{
+      letter: 'A', name: '', stage: 'new_order', channel: '', supplierCode: '',
+      source: 'series', orderId: null, appOrderNo: '', dueDate: null, lastCheckedDate: null,
+    }],
+    dueDate: null,
+    assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
+    assigneeId: (assignee && assignee.id) || '',
+    history: [],
+    lastCheckedDate: null,
+    status: 'open',
+    autoOpened: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return id;
 }
