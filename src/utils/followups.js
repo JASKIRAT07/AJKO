@@ -158,8 +158,10 @@ const AJKO_TO_FU = {
   ready_npd: 'ready_npd',
   order_fulfilled: 'order_fulfilled',
 };
+// Returns the follow-up stage for an AJKO order stage, or null if unknown — so
+// the sync NEVER silently rewrites an item to a default (e.g. Team processed).
 export function mapOrderStage(orderStage) {
-  return AJKO_TO_FU[orderStage] || 'team_processed';
+  return AJKO_TO_FU[orderStage] || null;
 }
 
 // Reverse: follow-up stage → AJKO order pipeline stage (for two-way sync).
@@ -210,7 +212,7 @@ function orderToItem(order, letter, supplierCode) {
   return {
     letter,
     name: order.itemName || '—',
-    stage: mapOrderStage(order.stage), // REAL stage mapped from the AJKO order
+    stage: mapOrderStage(order.stage) || 'team_processed', // REAL stage mapped from the AJKO order
     channel: 'AJKO',
     supplierCode: supplierCode || '',
     source: 'ajko',
@@ -296,7 +298,9 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
             // item name, supplier/channel code, due date, AO number. EXCEPT a
             // tracker-only stage (e.g. Order fulfilled) a human set — keep it.
             const mapped = mapOrderStage(o.stage);
-            const nextStage = FU_TRACKER_ONLY.includes(it.stage) ? it.stage : mapped;
+            // Keep the item's stage if it's tracker-only OR the order stage is
+            // unknown — never revert to a default.
+            const nextStage = (!mapped || FU_TRACKER_ONLY.includes(it.stage)) ? it.stage : mapped;
             const nm = o.itemName || '—';
             const sc = supplierCodeOf(o.channelId);
             const due = ms(o.dueDate);
@@ -332,7 +336,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
           items = items.map((it, i) => (i === stubIdx ? {
             ...it,
             name: o.itemName || '—',
-            stage: mapOrderStage(o.stage),
+            stage: mapOrderStage(o.stage) || 'team_processed',
             channel: 'AJKO',
             supplierCode: supplierCodeOf(o.channelId) || '',
             source: 'ajko',
