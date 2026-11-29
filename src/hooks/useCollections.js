@@ -1,5 +1,5 @@
 // Real-time Firestore collection hooks for AJKO
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   collection, onSnapshot, query, where, orderBy, getDocs,
 } from 'firebase/firestore';
@@ -43,7 +43,7 @@ function useLiveQuery(buildQuery, deps, sortFn) {
 // Orders, role-scoped. Vendor → their one channel. Team → only the channels
 // they've been added to. Admin → everything.
 export function useOrders(profile) {
-  return useLiveQuery(() => {
+  const res = useLiveQuery(() => {
     if (!profile) return null;
     const base = collection(db, 'orders');
     if (profile.role === 'vendor') {
@@ -57,6 +57,10 @@ export function useOrders(profile) {
     }
     return query(base, orderBy('createdAt', 'desc')); // admin
   }, [profile?.id, profile?.role, profile?.channelId, (profile?.assignedChannels || []).join(',')], (a, b) => ms(b.createdAt) - ms(a.createdAt));
+  // Soft-deleted orders disappear from EVERY order view (Orders, Home, Search,
+  // and the tracker's AJKO sync). The record is kept in Firestore (recoverable).
+  const data = useMemo(() => res.data.filter((o) => !o.deleted), [res.data]);
+  return { ...res, data };
 }
 
 export function useUsers() {

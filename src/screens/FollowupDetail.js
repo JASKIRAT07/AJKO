@@ -7,7 +7,7 @@ import { useUsersOnce } from '../hooks/useCollections';
 import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
-  toggleTask, taskDueSoon,
+  toggleTask, taskDueSoon, deleteFollowupItem,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -54,6 +54,16 @@ export default function FollowupDetail() {
     try { await setFollowupAssignee(fid, u ? { id: u.id, name: u.name } : { id: '', name: '' }); } catch { /* non-fatal */ }
   };
 
+  const onDeleteItem = async (it) => {
+    const linked = it.source === 'ajko' && it.orderId;
+    const msg = linked
+      ? `This will ALSO delete the linked AJKO entry for order ${f.jewelCamNumber} item ${it.letter}${it.appOrderNo ? ` (${it.appOrderNo})` : ''}.\n\nDelete both?`
+      : `Delete item ${it.letter}${it.name ? ` (${it.name})` : ''} from order ${f.jewelCamNumber}?`;
+    if (!window.confirm(msg)) return;
+    try { await deleteFollowupItem(fid, it.letter, profile); }
+    catch (e) { alert(`Could not delete: ${e.message || e}`); }
+  };
+
   if (loading) {
     return (
       <div className="app-shell">
@@ -85,33 +95,39 @@ export default function FollowupDetail() {
       <div className="screen screen-pad-bottom">
         {/* Items at the TOP — each has its own Take action button */}
         <div className="section-title">Items</div>
-        {f.items.map((it) => (
-          <div key={it.letter} className="card card-tight" style={{ marginBottom: 8, opacity: it.removed ? 0.6 : 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="fu-letter">{it.letter}</span>
-              <span style={{ flex: 1, fontWeight: 700, textDecoration: it.removed ? 'line-through' : 'none' }}>{it.name || (it.removed ? 'Removed' : '')}</span>
-              {it.removed
-                ? <span className="badge" style={{ background: `${STAGE_COLORS.on_hold}1a`, color: STAGE_COLORS.on_hold }}><span className="dot" style={{ background: STAGE_COLORS.on_hold }} /> Removed</span>
-                : <FuChip stageKey={it.stage} small />}
+        {f.items.map((it) => {
+          const gone = it.removed || it.deleted;
+          return (
+            <div key={it.letter} className="card card-tight" style={{ marginBottom: 8, opacity: gone ? 0.55 : 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="fu-letter">{it.letter}</span>
+                <span style={{ flex: 1, fontWeight: 700, textDecoration: gone ? 'line-through' : 'none' }}>{it.name || (gone ? 'Deleted' : '')}</span>
+                {gone
+                  ? <span className="badge" style={{ background: `${STAGE_COLORS.customer_cancelled}1a`, color: STAGE_COLORS.customer_cancelled }}><span className="dot" style={{ background: STAGE_COLORS.customer_cancelled }} /> {it.deleted ? 'Deleted' : 'Removed'}</span>
+                  : <FuChip stageKey={it.stage} small />}
+                {!gone && (
+                  <button className="fu-del-btn" title={`Delete item ${it.letter}`} onClick={() => onDeleteItem(it)}>🗑</button>
+                )}
+              </div>
+              <div className="fu-meta" style={{ marginTop: 6 }}>
+                <span className="chip spec-chip">{it.source === 'ajko' ? 'AJKO' : `${it.channel || '—'} · manual`}</span>
+                {it.appOrderNo && <span>{it.appOrderNo}</span>}
+                {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
+                {gone ? <span>{it.deleted ? 'Deleted' : 'Deleted in AJKO'}</span> : (it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>)}
+              </div>
+              {!gone && (
+                <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
+                  Take action · item {it.letter}
+                </button>
+              )}
+              {!gone && it.source === 'ajko' && it.orderId && (
+                <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => nav(`/order/${it.orderId}`)}>
+                  View AJKO order {it.appOrderNo || ''} →
+                </button>
+              )}
             </div>
-            <div className="fu-meta" style={{ marginTop: 6 }}>
-              <span className="chip spec-chip">{it.source === 'ajko' ? 'AJKO' : `${it.channel || '—'} · manual`}</span>
-              {it.appOrderNo && <span>{it.appOrderNo}</span>}
-              {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
-              {it.removed ? <span>Deleted in AJKO</span> : (it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>)}
-            </div>
-            {!it.removed && (
-              <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
-                Take action · item {it.letter}
-              </button>
-            )}
-            {!it.removed && it.source === 'ajko' && it.orderId && (
-              <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => nav(`/order/${it.orderId}`)}>
-                View AJKO order {it.appOrderNo || ''} →
-              </button>
-            )}
-          </div>
-        ))}
+          );
+        })}
 
         {/* Tasks */}
         <div className="section-title">Tasks</div>

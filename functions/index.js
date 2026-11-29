@@ -317,7 +317,7 @@ async function runReminder(prefKey) {
   const pendingByChannel = {};
   ordersSnap.docs.forEach((d) => {
     const o = { id: d.id, ...d.data() };
-    if (o.isDraft || !o.channelId) return;
+    if (o.isDraft || o.deleted || !o.channelId) return;
     if (o.stage === 'new') newByChannel[o.channelId] = (newByChannel[o.channelId] || 0) + 1;
     if (isPending(o.stage)) (pendingByChannel[o.channelId] = pendingByChannel[o.channelId] || []).push(o);
   });
@@ -355,7 +355,7 @@ async function pendingOrdersByChannel() {
   const map = {};
   snap.docs.forEach((d) => {
     const o = { id: d.id, ...d.data() };
-    if (o.isDraft || !o.channelId || !isPending(o.stage)) return;
+    if (o.isDraft || o.deleted || !o.channelId || !isPending(o.stage)) return;
     (map[o.channelId] = map[o.channelId] || []).push(o);
   });
   return map;

@@ -109,10 +109,9 @@ export function taskDueSoon(dueMs) {
 // are read defensively so existing docs that predate them still render.
 export function decorateFollowup(f) {
   const items = f.items || [];
-  // A removed item (its AJKO order was deleted) is kept for history but excluded
-  // from all active counts/derivations. An order with NO active items is
-  // itself "removed" and drops out of the board.
-  const activeItems = items.filter((it) => !it.removed);
+  // A deleted/removed item is kept for history but excluded from all active
+  // counts/derivations. An order with NO active items drops out of the board.
+  const activeItems = items.filter((it) => !it.removed && !it.deleted);
   const removed = items.length > 0 && activeItems.length === 0;
   const tasks = f.tasks || [];
   const openTasks = tasks.filter((t) => !t.done);
@@ -269,7 +268,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         if (it.source === 'ajko' && it.orderId) {
           // Orphaned — the AJKO order was DELETED. Mark removed (keep history),
           // never hard-delete. Admin-only (full order visibility required).
-          if (canMarkRemoved && !it.removed && !allOrderIds.has(it.orderId)) {
+          if (canMarkRemoved && !it.removed && !it.deleted && !allOrderIds.has(it.orderId)) {
             changed = true;
             histEntries.push({
               by: 'System', byName: '', byId: '',
@@ -596,6 +595,49 @@ export async function markItemReadyNpdForOrder(order) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+  }
+}
+
+// Item-wise delete (soft, two-way). Marks THIS tracker item deleted — kept for
+// audit, never hard-erased — and, if it's AJKO-linked, soft-deletes the linked
+// AJKO order too so it disappears everywhere. Manual/WhatsApp items with no AJKO
+// link just delete their own tracker item. History preserved on both sides.
+export async function deleteFollowupItem(followupId, itemLetter, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Order not found.');
+  const data = snap.data();
+  const now = Date.now();
+  const item = (data.items || []).find((it) => it.letter === itemLetter);
+  if (!item) throw new Error('Item not found.');
+
+  const items = (data.items || []).map((it) => (it.letter === itemLetter
+    ? { ...it, deleted: true, deletedAt: now, deletedBy: actor?.code || actor?.name || '' }
+    : it));
+  await updateDoc(ref, {
+    items,
+    history: [...(data.history || []), {
+      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+      action: 'Deleted',
+      result: `Item ${itemLetter}${item.appOrderNo ? ` (${item.appOrderNo})` : ''} deleted${item.source === 'ajko' ? ' — linked AJKO order also deleted' : ''}.`,
+      stageChange: null, itemLetter, source: 'delete', timestamp: now,
+    }],
+    status: deriveStatus(items.filter((it) => !it.removed && !it.deleted)),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Two-way: soft-delete the linked AJKO order (kept/recoverable).
+  if (item.source === 'ajko' && item.orderId) {
+    try {
+      await updateDoc(doc(db, 'orders', item.orderId), {
+        deleted: true,
+        deletedAt: serverTimestamp(),
+        stageHistory: arrayUnion({
+          stage: 'deleted', fromStage: null, direction: 'deleted',
+          by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '', at: now,
+        }),
+      });
+    } catch (e) { console.error('AJKO order delete sync failed', e); }
   }
 }
 

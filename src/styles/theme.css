@@ -943,3 +943,7 @@ body {
 .fu-filter-row2 { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 /* Small "Range" button in the tracker top bar, left of the List/Map toggle */
 .fu-range-btn { flex: 0 0 auto; padding: 7px 10px; font-size: 12.5px; gap: 4px; }
+
+/* Tracker item-wise delete button */
+.fu-del-btn { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 15px; line-height: 1; display: grid; place-items: center; }
+.fu-del-btn:active { transform: scale(.9); }

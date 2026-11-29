@@ -49,8 +49,8 @@ export default function OrderDetail() {
   const transitions = canAct ? allowedTransitions(order.stage, profile?.role) : [];
   const canShare = isAdmin || isVendor; // not team members
   const removeOrder = async () => {
-    if (!window.confirm(`Delete order ${order.appOrderNo}? This also removes its messages and cannot be undone.`)) return;
-    await deleteOrder(id);
+    if (!window.confirm(`Delete order ${order.appOrderNo}? It will be removed from all lists, counts and the tracker.`)) return;
+    await deleteOrder(id, profile);
     nav('/orders');
   };
 

@@ -124,7 +124,10 @@ async function buildAndSend() {
 
   snap.docs.forEach((d) => {
     const f = d.data();
-    const items = f.items || [];
+    if (d.id === '__config') return; // reserved config doc, not an order
+    // Deleted/removed items are excluded so the report shows ACTUAL numbers.
+    const items = (f.items || []).filter((it) => !it.removed && !it.deleted);
+    if (!items.length) return; // fully deleted/removed order — skip entirely
     const status = deriveStatus(items);
     const num = f.jewelCamNumber || d.id;
 
