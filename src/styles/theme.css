@@ -696,3 +696,88 @@ body {
 }
 /* Keep action-button labels on one line and inside the card. */
 .card-order .btn-primary, .card-order .btn-wa { white-space: nowrap; overflow: hidden; }
+
+/* ===== Order Follow-up ================================================== */
+.fu-card {
+  border-left: 5px solid var(--new);
+  padding-left: 13px;
+}
+.fu-card-top { display: flex; align-items: flex-start; gap: 10px; }
+.fu-title {
+  flex: 1; min-width: 0; font-weight: 800; font-size: 16px; line-height: 1.25;
+  color: var(--ink); letter-spacing: -0.2px;
+}
+.fu-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-top: 7px; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono);
+}
+.fu-assignee {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--primary-soft); color: var(--primary-dark);
+  font-weight: 800; font-size: 11px; flex: 0 0 auto;
+}
+.fu-subitems { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+.fu-subitem { display: flex; align-items: center; gap: 9px; }
+.fu-letter {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px;
+  background: var(--ink); color: #fff; font-family: var(--font-mono);
+  font-weight: 700; font-size: 12px; flex: 0 0 auto;
+}
+.fu-subname { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fu-checked { background: #22c55e1a; color: #16a34a; }
+.fu-pending { background: #f59e0b1a; color: #b45309; }
+
+/* Five stage-count boxes */
+.fu-stat-row {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 14px;
+}
+.fu-stat {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 9px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  cursor: pointer; box-shadow: var(--shadow); transition: transform .12s, border-color .12s;
+  border-top: 3px solid var(--c);
+}
+.fu-stat.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 8%, var(--card)); }
+.fu-stat:active { transform: scale(.96); }
+.fu-stat-n { font-family: var(--font-mono); font-weight: 700; font-size: 19px; color: var(--c); line-height: 1; }
+.fu-stat-l { font-size: 9px; color: var(--ink-soft); text-align: center; line-height: 1.15; font-weight: 600; }
+
+/* Checked today progress */
+.fu-progress-wrap {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 12px 14px; box-shadow: var(--shadow);
+}
+.fu-progress-head {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 13px; color: var(--ink-soft); font-weight: 600; margin-bottom: 8px;
+}
+.fu-progress-head b { color: var(--primary-dark); font-family: var(--font-mono); }
+.fu-progress { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.fu-progress-fill {
+  height: 100%; border-radius: 99px;
+  background: linear-gradient(90deg, var(--primary), var(--primary-dark));
+  transition: width .35s ease;
+}
+
+/* Search box + open-order badge */
+.fu-searchbox {
+  flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  color: var(--ink-faint);
+}
+.fu-badge-count {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+  margin-left: 2px; border-radius: 99px; background: #fff; color: var(--primary-dark);
+  font-size: 11px; font-weight: 800; font-family: var(--font-mono);
+}
+
+/* History timeline */
+.fu-timeline { border-left: 2px solid var(--line); margin-left: 6px; padding-left: 14px; display: flex; flex-direction: column; gap: 14px; }
+.fu-event { position: relative; }
+.fu-event::before {
+  content: ''; position: absolute; left: -21px; top: 4px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.fu-event-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fu-event-action { font-weight: 800; font-size: 14px; color: var(--ink); }
+.fu-event-result { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; line-height: 1.45; }

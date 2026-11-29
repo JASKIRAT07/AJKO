@@ -109,6 +109,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Order Follow-up — staff tracking board. A NEW, SEPARATE collection; it
+    // only mirrors `orders` (which it never writes). Admin + team read & write
+    // (team members log actions); vendors have no access.
+    match /orderFollowups/{id} {
+      allow read, write: if isAdmin() || isTeam();
+    }
+
     match /counters/{id} {
       allow read, write: if signedIn();
     }

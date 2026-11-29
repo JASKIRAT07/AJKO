@@ -138,6 +138,17 @@ export function useDoCalls(enabled) {
   );
 }
 
+// Order Follow-up records (admin + team only). A NEW, SEPARATE collection
+// (`orderFollowups`) — never mixed with `orders`, which it only reads. Gated by
+// `enabled` so vendors never subscribe.
+export function useFollowups(enabled) {
+  return useLiveQuery(
+    () => (enabled ? collection(db, 'orderFollowups') : null),
+    [enabled],
+    (a, b) => ms(b.updatedAt) - ms(a.updatedAt) // most recently touched first
+  );
+}
+
 // Derived helpers
 export function decorateOrders(orders) {
   return orders.map((o) => {

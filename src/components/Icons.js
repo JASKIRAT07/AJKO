@@ -32,3 +32,4 @@ export const IcWhatsApp = ({ size = 20, ...p }) => (
 export const IcChevron = (p) => (<S {...p}><path d="M9 18l6-6-6-6" /></S>);
 export const IcCheck = (p) => (<S {...p}><path d="M20 6L9 17l-5-5" /></S>);
 export const IcImage = (p) => (<S {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></S>);
+export const IcFollowup = (p) => (<S {...p}><path d="M9 4h6a1 1 0 0 1 1 1v1h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2V5a1 1 0 0 1 1-1z" /><path d="M9 13l2 2 4-4" /></S>);

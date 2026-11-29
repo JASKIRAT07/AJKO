@@ -152,7 +152,6 @@ export default function OrderDetail() {
               <div style={{ fontWeight: 700 }}>{channel.code}{channel.name && channel.name !== channel.code ? ` · ${channel.name}` : ''}</div>
               <div className="faint" style={{ fontSize: 12 }}>{vendorMembers.length ? vendorMembers.map((v) => v.code).join(', ') : 'No vendors yet'}</div>
             </div>
-            <button className="link" onClick={() => nav(`/conversations?channel=${channel.id}`)}>Chat</button>
           </div>
         </>)}
 

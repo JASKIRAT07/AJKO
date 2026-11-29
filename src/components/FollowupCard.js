@@ -1,0 +1,148 @@
+import { memo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { initials, formatDate } from '../utils/format';
+import {
+  fuStage, FU_ACTIONS, FU_STAGES, FU_DONE, logAction, jewelCamId,
+} from '../utils/followups';
+
+// Small stage pill — used on cards, sub-items and the detail view.
+export function FuChip({ stageKey, small }) {
+  const s = fuStage(stageKey);
+  return (
+    <span className="badge" style={{ background: `${s.color}1a`, color: s.color, ...(small ? { fontSize: 10.5, padding: '3px 8px' } : {}) }}>
+      <span className="dot" style={{ background: s.color }} /> {s.label}
+    </span>
+  );
+}
+
+// The "Log action" form — shared by the card (quick log) and the detail view.
+// NO "Call karigar" / "Warn customer" — only logging.
+export function LogActionModal({ followup, actor, onClose }) {
+  const [action, setAction] = useState('');
+  const [result, setResult] = useState('');
+  const items = followup.items || [];
+  // Default the stage update to the first still-open item (if any).
+  const firstOpen = items.find((it) => it.stage !== FU_DONE) || items[0];
+  const [itemLetter, setItemLetter] = useState(firstOpen ? firstOpen.letter : '');
+  const [newStage, setNewStage] = useState(''); // '' = no change
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    if (!action || busy) return;
+    setBusy(true);
+    try {
+      await logAction(followup.id, {
+        action, result: result.trim(), itemLetter: newStage ? itemLetter : '', newStage,
+      }, actor);
+      onClose();
+    } catch (e) {
+      alert(`Could not save: ${e.message || e}`);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>Log action · {followup.jewelCamNumber}</h3>
+
+        <div className="section-title" style={{ marginTop: 4 }}>What did you do?</div>
+        <div className="pill-row" style={{ marginBottom: 6 }}>
+          {FU_ACTIONS.map((a) => (
+            <button key={a} type="button" className={`chip ${action === a ? 'chip-active' : ''}`} onClick={() => setAction(a)}>{a}</button>
+          ))}
+        </div>
+
+        <div className="field" style={{ marginTop: 8 }}>
+          <label>Result / note</label>
+          <textarea className="textarea" autoComplete="off" value={result} onChange={(e) => setResult(e.target.value)} placeholder="e.g. Vendor says polish done, picking up tomorrow" />
+        </div>
+
+        <div className="field">
+          <label>Update a stage (optional)</label>
+          <div className="row-2">
+            <select className="select" value={itemLetter} onChange={(e) => setItemLetter(e.target.value)}>
+              {items.map((it) => <option key={it.letter} value={it.letter}>{it.letter} · {it.name}</option>)}
+            </select>
+            <select className="select" value={newStage} onChange={(e) => setNewStage(e.target.value)}>
+              <option value="">No change</option>
+              {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={!action || busy} onClick={save}>
+            {busy ? 'Saving…' : 'Save log'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function dueLabel(dueMs) {
+  if (typeof dueMs !== 'number') return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(dueMs).setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
+  if (diff < 0) return { text: `${Math.abs(diff)}d overdue`, color: '#ef4444' };
+  if (diff === 0) return { text: 'Due today', color: '#f97316' };
+  if (diff <= 3) return { text: `${diff}d left`, color: '#f59e0b' };
+  return { text: formatDate(dueMs), color: 'var(--ink-faint)' };
+}
+
+function FollowupCard({ followup, actor }) {
+  const nav = useNavigate();
+  const [logging, setLogging] = useState(false);
+  const items = followup.items || [];
+  const edge = fuStage(followup.repStage).color;
+  const multi = items.length > 1;
+  const title = `${followup.jewelCamNumber} · ${multi ? `${items.length} items` : (items[0]?.name || '—')}`;
+  const due = dueLabel(followup.dueMs);
+  const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
+
+  return (
+    <div className="card fu-card" style={{ borderLeftColor: edge, marginBottom: 10 }}>
+      <div onClick={go} style={{ cursor: 'pointer' }}>
+        <div className="fu-card-top">
+          <span className="fu-title">{title}</span>
+          {followup.status === 'complete'
+            ? <span className="badge" style={{ background: '#22c55e1a', color: '#22c55e' }}><span className="dot" style={{ background: '#22c55e' }} /> Complete</span>
+            : <span className={`badge ${followup.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{followup.checkedToday ? '✓ Checked' : 'Pending'}</span>}
+        </div>
+
+        <div className="fu-meta">
+          <span>Store #{followup.jewelCamNumber}</span>
+          {followup.assignee && (
+            <span className="fu-assignee" title={followup.assignee}>{initials(followup.assignee)}</span>
+          )}
+          {due && <span style={{ color: due.color, fontWeight: 700 }}>{due.text}</span>}
+        </div>
+
+        {multi ? (
+          <div className="fu-subitems">
+            {items.map((it) => (
+              <div key={it.letter} className="fu-subitem">
+                <span className="fu-letter">{it.letter}</span>
+                <span className="fu-subname">{it.name}</span>
+                <FuChip stageKey={it.stage} small />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}><FuChip stageKey={items[0]?.stage || 'new_order'} /></div>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={go}>Open →</button>
+        <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => setLogging(true)}>Log</button>
+      </div>
+
+      {logging && <LogActionModal followup={followup} actor={actor} onClose={() => setLogging(false)} />}
+    </div>
+  );
+}
+
+export default memo(FollowupCard);

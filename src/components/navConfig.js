@@ -1,5 +1,5 @@
 import {
-  IcHome, IcOrders, IcMembers, IcSettings, IcChannels, IcProfile, IcPhoneOutgoing,
+  IcHome, IcOrders, IcMembers, IcSettings, IcProfile, IcPhoneOutgoing, IcFollowup,
 } from './Icons';
 
 const NAVS = {
@@ -7,7 +7,7 @@ const NAVS = {
     { to: '/', label: 'Home', icon: IcHome },
     { to: '/do-calls', label: 'Do Calls', icon: IcPhoneOutgoing },
     { to: '/orders', label: 'Orders', icon: IcOrders },
-    { to: '/conversations', label: 'Chat', icon: IcChannels },
+    { to: '/followups', label: 'Follow-up', icon: IcFollowup },
     { to: '/members', label: 'Members', icon: IcMembers },
     { to: '/settings', label: 'Settings', icon: IcSettings },
   ],
@@ -15,13 +15,12 @@ const NAVS = {
     { to: '/', label: 'Home', icon: IcHome },
     { to: '/do-calls', label: 'Do Calls', icon: IcPhoneOutgoing },
     { to: '/orders', label: 'Orders', icon: IcOrders },
-    { to: '/conversations', label: 'Chat', icon: IcChannels },
+    { to: '/followups', label: 'Follow-up', icon: IcFollowup },
     { to: '/profile', label: 'Profile', icon: IcProfile },
   ],
   vendor: [
     { to: '/', label: 'Home', icon: IcHome },
     { to: '/orders', label: 'Orders', icon: IcOrders },
-    { to: '/conversations', label: 'Chat', icon: IcChannels },
     { to: '/profile', label: 'Profile', icon: IcProfile },
   ],
 };

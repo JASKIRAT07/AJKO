@@ -242,7 +242,7 @@ function VendorHome() {
             const cOrders = orders.filter((o) => o.channelId === c.id);
             const cOverdue = cOrders.filter((o) => o.isOverdue).length;
             return (
-              <div key={c.id} className="card" style={{ marginBottom: 12, cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center' }} onClick={() => nav(`/conversations?channel=${c.id}`)}>
+              <div key={c.id} className="card" style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center' }}>
                 <div className="avatar" style={{ fontSize: 13 }}>{c.code}</div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 700 }}>{c.code}{c.name && c.name !== c.code ? <span className="faint" style={{ fontWeight: 500 }}> · {c.name}</span> : null}</div>
