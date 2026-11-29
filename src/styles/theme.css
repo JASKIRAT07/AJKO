@@ -165,7 +165,7 @@ a { color: inherit; text-decoration: none; }
 /* color comes from inline --c (set per stage); dot pulses gently when current */
 .pipe-dot.live { animation: pulseDot 2s ease-in-out infinite; }
 .pipe-line { flex: 1; height: 3px; border-radius: 2px; background: #e5e1dc; }
-.pipe-label { font-size: 11px; color: var(--ink-faint); font-weight: 600; }
+.pipe-label { font-size: 10.5px; color: var(--ink-faint); font-weight: 600; text-align: center; line-height: 1.2; }
 @keyframes pulseDot { 0%,100%{ box-shadow: 0 0 0 3px var(--c, rgba(0,0,0,.12)); } 50%{ box-shadow: 0 0 0 8px transparent; } }
 
 /* media strip */

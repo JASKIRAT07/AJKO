@@ -117,10 +117,10 @@ function DashboardHome() {
         </div>
 
         <div className="stat-row four">
-          <StatCard label="New" sub={counts.newEdited > 0 ? `${counts.newEdited} edited` : ''} num={counts.new} color="var(--new)" active={stageFilter === 'new'} onClick={() => setStageFilter(stageFilter === 'new' ? null : 'new')} />
-          <StatCard label="In progress" num={counts.inprogress} color="var(--blue)" active={stageFilter === 'inprogress'} onClick={() => setStageFilter(stageFilter === 'inprogress' ? null : 'inprogress')} />
+          <StatCard label="Team processed" sub={counts.newEdited > 0 ? `${counts.newEdited} edited` : ''} num={counts.new} color="var(--new)" active={stageFilter === 'new'} onClick={() => setStageFilter(stageFilter === 'new' ? null : 'new')} />
+          <StatCard label="Vendor processed" num={counts.inprogress} color="var(--blue)" active={stageFilter === 'inprogress'} onClick={() => setStageFilter(stageFilter === 'inprogress' ? null : 'inprogress')} />
           <StatCard label="Rework" num={counts.rework} color="var(--amber)" active={stageFilter === 'rework'} onClick={() => setStageFilter(stageFilter === 'rework' ? null : 'rework')} />
-          <StatCard label="Ready" num={counts.ready} color="var(--green)" active={stageFilter === 'ready'} onClick={() => setStageFilter(stageFilter === 'ready' ? null : 'ready')} />
+          <StatCard label="Vendor ready" num={counts.ready} color="var(--green)" active={stageFilter === 'ready'} onClick={() => setStageFilter(stageFilter === 'ready' ? null : 'ready')} />
         </div>
 
         {counts.overdue > 0 && (

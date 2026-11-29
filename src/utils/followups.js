@@ -291,6 +291,70 @@ export async function logAction(followupId, {
   });
 }
 
+// Coupling: when an AJKO order is moved to the Ready NPD pipeline stage, mark
+// that order's follow-up item complete (Ready NPD) too, so the two screens stay
+// in sync. Best-effort and forward-only — never blocks the order's stage change.
+// Only admin/team reach this (per the stage's transition roles), who can write.
+export async function markItemReadyNpdForOrder(order) {
+  const num = String(order?.storeOrderNo || '').trim();
+  if (!num || !order?.id) return;
+  const ref = doc(db, 'orderFollowups', jewelCamId(num));
+  const now = Date.now();
+  const snap = await getDoc(ref);
+
+  if (snap.exists()) {
+    const data = snap.data();
+    const base = data.items || [];
+    let found = false;
+    let items = base.map((it) => {
+      if (it.orderId === order.id) { found = true; return { ...it, stage: FU_DONE, lastCheckedDate: now }; }
+      return it;
+    });
+    if (!found) {
+      items = [...base, {
+        letter: letterAt(base.length),
+        name: order.itemName || '—',
+        stage: FU_DONE,
+        channel: 'AJKO',
+        supplierCode: '',
+        source: 'ajko',
+        orderId: order.id,
+        appOrderNo: order.appOrderNo || '',
+        dueDate: null,
+        lastCheckedDate: now,
+      }];
+    }
+    await updateDoc(ref, {
+      items, status: deriveStatus(items), lastCheckedDate: now, updatedAt: serverTimestamp(),
+    });
+  } else {
+    const items = [{
+      letter: 'A',
+      name: order.itemName || '—',
+      stage: FU_DONE,
+      channel: 'AJKO',
+      supplierCode: '',
+      source: 'ajko',
+      orderId: order.id,
+      appOrderNo: order.appOrderNo || '',
+      dueDate: null,
+      lastCheckedDate: now,
+    }];
+    await setDoc(ref, {
+      jewelCamNumber: num,
+      items,
+      dueDate: null,
+      assignee: '',
+      assigneeId: '',
+      history: [],
+      lastCheckedDate: now,
+      status: deriveStatus(items),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+}
+
 // Set (or clear) the order-level assignee.
 export async function setFollowupAssignee(followupId, { id, name }) {
   await updateDoc(doc(db, 'orderFollowups', followupId), {

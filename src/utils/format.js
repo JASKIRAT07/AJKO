@@ -1,16 +1,22 @@
 // Shared formatting + business-logic helpers for AJKO
 
+// Display labels match the Follow-up screen's stage names. The KEYS are
+// unchanged, so existing orders keep their stored stage exactly — only the text
+// shown to users changed. `ready_npd` is a NEW final stage (bright green),
+// appended after Shop ready (handedover). No existing order is auto-moved.
 export const STAGES = {
-  new: { key: 'new', label: 'New', color: '#9ca3af', glow: 'glow-new' },
-  newedited: { key: 'newedited', label: 'New (Edited)', color: '#8a5a2b', glow: 'glow-new' },
-  inprogress: { key: 'inprogress', label: 'In progress', color: '#3b82f6', glow: 'glow-blue' },
-  ready: { key: 'ready', label: 'Ready', color: '#22c55e', glow: 'glow-green' },
-  handedover: { key: 'handedover', label: 'Handed over', color: '#14b8a6', glow: 'glow-teal' },
+  new: { key: 'new', label: 'Team processed', color: '#9ca3af', glow: 'glow-new' },
+  newedited: { key: 'newedited', label: 'Team processed (Edited)', color: '#8a5a2b', glow: 'glow-new' },
+  inprogress: { key: 'inprogress', label: 'Vendor processed', color: '#3b82f6', glow: 'glow-blue' },
+  ready: { key: 'ready', label: 'Vendor ready', color: '#22c55e', glow: 'glow-green' },
+  handedover: { key: 'handedover', label: 'Shop ready', color: '#14b8a6', glow: 'glow-teal' },
   rework: { key: 'rework', label: 'Rework', color: '#f59e0b', glow: 'glow-amber' },
+  ready_npd: { key: 'ready_npd', label: 'Ready NPD', color: '#22c55e', glow: 'glow-green' },
 };
 
 // Linear pipeline (rework + newedited are off-path, handled separately).
-export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover'];
+// ready_npd is the new terminal stage, after handedover (Shop ready).
+export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover', 'ready_npd'];
 
 // "New (Edited)" rolls up into New for filtering/counting. A vendor progresses
 // it forward exactly like a fresh New order.
@@ -43,8 +49,14 @@ export const STAGE_TRANSITIONS = {
     { to: 'inprogress', label: 'Resume work', kind: 'primary', roles: ['vendor', 'admin'] },
   ],
   handedover: [
+    { to: 'ready_npd', label: 'Mark Ready NPD', kind: 'primary', roles: ['admin', 'team'] },
     { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
     { to: 'ready', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
+  ],
+  // Final stage — shop-side, so admin/team only (vendor isn't involved once the
+  // goods are with the shop). Reversible back to Shop ready.
+  ready_npd: [
+    { to: 'handedover', label: 'Move back', kind: 'ghost', roles: ['admin', 'team'] },
   ],
 };
 
@@ -52,8 +64,8 @@ export function allowedTransitions(stage, role) {
   return (STAGE_TRANSITIONS[stage] || []).filter((t) => t.roles.includes(role));
 }
 
-// Stages that count as "finished" (no urgency pressure).
-export const DONE_STAGES = ['ready', 'handedover'];
+// Stages that count as "finished" (no urgency pressure). Ready NPD is terminal.
+export const DONE_STAGES = ['ready', 'handedover', 'ready_npd'];
 export const isDone = (stage) => DONE_STAGES.includes(stage);
 
 export const PURITY_OPTIONS = ['9kt', '10kt', '14kt', '18kt', '20kt', '22kt', '24kt'];

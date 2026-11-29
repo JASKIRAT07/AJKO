@@ -7,6 +7,7 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase';
 import { STAGE_ORDER, formatAppOrderNo, formatDate } from './format';
 import { normalizePhone } from './auth';
+import { markItemReadyNpdForOrder } from './followups';
 
 // Move an order to a specific stage, recording a full audit entry.
 export async function setStage(order, toStage, actor) {
@@ -37,6 +38,13 @@ export async function setStage(order, toStage, actor) {
   });
   // Audit trail lives on the order (stageHistory). No notification on stage
   // changes — only new-order, chat, and the daily reminders notify.
+
+  // Reaching Ready NPD marks the order complete on the Follow-up screen too.
+  // Best-effort: never let a follow-up write fail or delay the stage change.
+  if (toStage === 'ready_npd') {
+    markItemReadyNpdForOrder({ ...order, stage: toStage })
+      .catch((e) => console.error('Follow-up sync (Ready NPD) failed', e));
+  }
 }
 
 export async function sendMessage({ channelId, orderId = null, sender, content, type = 'text' }) {

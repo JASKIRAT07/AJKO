@@ -9,11 +9,12 @@ import { IcSearch, IcPlus } from '../components/Icons';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'new', label: 'New' },
-  { key: 'inprogress', label: 'In progress' },
+  { key: 'new', label: 'Team processed' },
+  { key: 'inprogress', label: 'Vendor processed' },
   { key: 'rework', label: 'Rework' },
-  { key: 'ready', label: 'Ready' },
-  { key: 'handedover', label: 'Handed over' },
+  { key: 'ready', label: 'Vendor ready' },
+  { key: 'handedover', label: 'Shop ready' },
+  { key: 'ready_npd', label: 'Ready NPD' },
   { key: 'overdue', label: 'Overdue' },
 ];
 
