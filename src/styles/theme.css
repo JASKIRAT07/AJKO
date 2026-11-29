@@ -698,10 +698,16 @@ body {
 .card-order .btn-primary, .card-order .btn-wa { white-space: nowrap; overflow: hidden; }
 
 /* ===== Order Follow-up ================================================== */
-.fu-card {
-  border-left: 5px solid var(--new);
-  padding-left: 13px;
-}
+/* Full stage-colour border + a light tint of that colour as the card background.
+   Base .card already supplies the 1.5px border, 16px padding and radius, so only
+   the colour + background change here (content/spacing untouched). The app is a
+   single light theme; the tints are light with dark ink text → readable. */
+.fu-card--new_order { border-color: #378ADD; background: #F2F8FD; }
+.fu-card--team_processed { border-color: #C68A17; background: #FBF6EA; }
+.fu-card--vendor_processed { border-color: #7F77DD; background: #F5F4FD; }
+.fu-card--vendor_ready { border-color: #1D9E75; background: #F0FAF6; }
+.fu-card--shop_ready { border-color: #D9822B; background: #FDF4EA; }
+.fu-card--ready_npd { border-color: #3B9E2E; background: #F1FAF0; }
 .fu-card-top { display: flex; align-items: flex-start; gap: 10px; }
 .fu-title {
   flex: 1; min-width: 0; font-weight: 800; font-size: 16px; line-height: 1.25;

@@ -113,7 +113,6 @@ function FollowupCard({ followup, actor }) {
   const nav = useNavigate();
   const [logging, setLogging] = useState(false);
   const items = followup.items || [];
-  const edge = fuStage(followup.repStage).color;
   const multi = items.length > 1;
   const headline = followup.nickname || (multi ? `${items.length} items` : (items[0]?.name || '—'));
   const due = dueLabel(followup.dueMs);
@@ -121,7 +120,7 @@ function FollowupCard({ followup, actor }) {
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
 
   return (
-    <div className={`card fu-card ${followup.attention ? 'fu-attention' : ''}`} style={{ borderLeftColor: edge, marginBottom: 10 }}>
+    <div className={`card fu-card fu-card--${followup.repStage} ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10 }}>
       <div onClick={go} style={{ cursor: 'pointer' }}>
         <div className="fu-card-top">
           <span className="fu-title">
