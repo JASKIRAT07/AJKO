@@ -28,16 +28,25 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [busy, setBusy] = useState(false);
-  // Moving a New-order item INTO a processed stage makes due date, where
-  // processed and supplier code compulsory (item 6).
-  const [procDue, setProcDue] = useState('');
-  const [procChannel, setProcChannel] = useState('WhatsApp');
-  const [procSupplier, setProcSupplier] = useState('');
+  // Moving a New-order item INTO a processed stage needs due date, where
+  // processed and supplier code. We PRE-FILL from whatever the item already has
+  // (e.g. filled earlier via Edit) and only ask if something is still missing.
+  const [procDue, setProcDue] = useState(
+    item && typeof item.dueDate === 'number' ? new Date(item.dueDate).toISOString().slice(0, 10) : '',
+  );
+  const [procChannel, setProcChannel] = useState((item && item.channel) || 'WhatsApp');
+  const [procSupplier, setProcSupplier] = useState((item && item.supplierCode) || '');
   const movingToProcessed = !!item && item.stage === 'new_order' && !!newStage && newStage !== 'new_order';
+  // Already has all three? Then don't re-ask — the item is ready to process.
+  const hasAllDetails = !!item
+    && typeof item.dueDate === 'number'
+    && !!(item.channel && String(item.channel).trim())
+    && !!(item.supplierCode && String(item.supplierCode).trim());
+  const needsDetails = movingToProcessed && !hasAllDetails;
 
   const save = async () => {
     if (!action || busy || !item) return;
-    if (movingToProcessed && (!procDue || !procChannel.trim() || !procSupplier.trim())) {
+    if (needsDetails && (!procDue || !procChannel.trim() || !procSupplier.trim())) {
       alert('Moving into a processed stage needs a due date, where processed, and supplier code.');
       return;
     }
@@ -49,7 +58,7 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
         itemLetter: item.letter,
         newStage,
         task: taskNote.trim() ? { note: taskNote.trim(), dueDate: taskDue } : null,
-        itemPatch: movingToProcessed
+        itemPatch: needsDetails
           ? { dueDate: new Date(procDue).getTime(), channel: procChannel, supplierCode: procSupplier.trim() }
           : null,
       }, actor);
@@ -86,7 +95,7 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
           </select>
         </div>
 
-        {movingToProcessed && (
+        {needsDetails && (
           <div className="card card-tight" style={{ marginBottom: 12, background: 'var(--primary-soft)' }}>
             <div className="fu-filter-label" style={{ marginBottom: 8 }}>Processing details (required)</div>
             <div className="field"><label>Due date <span className="req">*</span></label>
