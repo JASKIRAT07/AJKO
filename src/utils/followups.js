@@ -3,10 +3,10 @@
 // them) and keeps all its own state in `orderFollowups`. The follow-up stage
 // list below is INDEPENDENT of the order pipeline (src/utils/format.js STAGES).
 import {
-  doc, getDoc, setDoc, updateDoc, serverTimestamp, writeBatch,
+  doc, getDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { toDate } from './format';
+import { toDate, STAGE_ORDER } from './format';
 
 // ---- Fixed follow-up stages (with colors) --------------------------------
 // Everything except the final "Ready NPD" counts as "open".
@@ -122,6 +122,49 @@ export function mapOrderStage(orderStage) {
   return AJKO_TO_FU[orderStage] || 'team_processed';
 }
 
+// Reverse: follow-up stage → AJKO order pipeline stage (for two-way sync).
+const FU_TO_AJKO = {
+  new_order: 'new',
+  team_processed: 'new',
+  vendor_processed: 'inprogress',
+  vendor_ready: 'ready',
+  shop_ready: 'handedover',
+  ready_npd: 'ready_npd',
+};
+
+// Push a follow-up stage change back onto the real AJKO order (full two-way
+// sync), recording a proper stageHistory entry just like the Orders screen
+// does. Best-effort; a failure never blocks the follow-up log.
+export async function pushStageToOrder(orderId, fuStageKey, actor) {
+  const toStage = FU_TO_AJKO[fuStageKey];
+  if (!orderId || !toStage) return;
+  const oref = doc(db, 'orders', orderId);
+  const snap = await getDoc(oref);
+  if (!snap.exists()) return;
+  const fromStage = snap.data().stage;
+  if (fromStage === toStage) return; // already there — nothing to do
+  let direction;
+  if (toStage === 'rework') direction = 'rework';
+  else if (fromStage === 'rework') direction = 'forward';
+  else {
+    const fi = STAGE_ORDER.indexOf(fromStage);
+    const ti = STAGE_ORDER.indexOf(toStage);
+    direction = ti < fi ? 'back' : 'forward';
+  }
+  await updateDoc(oref, {
+    stage: toStage,
+    stageHistory: arrayUnion({
+      stage: toStage,
+      fromStage,
+      direction,
+      by: actor?.code || actor?.name || 'system',
+      byName: actor?.name || '',
+      byId: actor?.id || '',
+      at: Date.now(),
+    }),
+  });
+}
+
 function orderToItem(order, letter, supplierCode) {
   return {
     letter,
@@ -189,7 +232,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
       // (a) Keep each AJKO item's stage in sync with its order's REAL (mapped)
       //     stage — UNLESS a human has manually overridden it (stageManual).
       let items = base.map((it) => {
-        if (it.source === 'ajko' && it.orderId && !it.stageManual) {
+        if (it.source === 'ajko' && it.orderId) {
           const o = ordersById[it.orderId];
           if (o) {
             const mapped = mapOrderStage(o.stage);
@@ -317,6 +360,7 @@ export async function logAction(followupId, {
   const now = Date.now();
 
   let stageChange = null;
+  let orderSync = null; // AJKO order to move in lock-step (two-way sync)
   // Per-item: only the acted item's last-checked is refreshed, so an order is
   // "checked today" only once EVERY item has had an action logged today.
   const items = (data.items || []).map((it) => {
@@ -324,8 +368,8 @@ export async function logAction(followupId, {
     const patch = { ...it, lastCheckedDate: now };
     if (newStage && it.stage !== newStage) {
       patch.stage = newStage;
-      patch.stageManual = true; // a human set this — auto-sync won't revert it
       stageChange = `${it.letter} → ${fuStage(newStage).label}`;
+      if (it.source === 'ajko' && it.orderId) orderSync = { orderId: it.orderId, stage: newStage };
     }
     return patch;
   });
@@ -358,6 +402,13 @@ export async function logAction(followupId, {
     itemLetter: itemLetter || null,
     timestamp: now,
   };
+
+  // Two-way sync: move the real AJKO order FIRST, so the auto-sync that may run
+  // in between reconciles the item to the order (never the other way).
+  if (orderSync) {
+    try { await pushStageToOrder(orderSync.orderId, orderSync.stage, actor); }
+    catch (e) { console.error('Follow-up → order stage sync failed', e); }
+  }
 
   await updateDoc(ref, {
     items,
