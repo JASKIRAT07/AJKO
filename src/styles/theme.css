@@ -923,10 +923,10 @@ body {
 }
 
 /* Stage-count boxes — bigger, every stage visible at a glance (5 per row) */
-.fu-stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 14px; }
-.fu-stat-grid .fu-stat { padding: 11px 4px 9px; }
-.fu-stat-grid .fu-stat-n { font-size: 22px; }
-.fu-stat-grid .fu-stat-l { font-size: 9.5px; }
+.fu-stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px; }
+.fu-stat-grid .fu-stat { padding: 16px 5px 14px; gap: 4px; }
+.fu-stat-grid .fu-stat-n { font-size: 27px; }
+.fu-stat-grid .fu-stat-l { font-size: 11px; }
 
 /* Follow-up card — due-date box (label left, date right, status below) */
 .fu2-duebox { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
