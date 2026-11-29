@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useOrders, useUsersOnce, useChannels, useCalls, decorateOrders } from '../hooks/useCollections';
-import { initials, isDone, matchesStageFilter } from '../utils/format';
+import { initials } from '../utils/format';
 import { RoleBadge } from '../components/Badges';
 import OrderCard from '../components/OrderCard';
 import GreetingMascot from '../components/GreetingMascot';
@@ -29,20 +29,14 @@ function DashboardHome() {
   const channelCode = (id) => channels.find((c) => c.id === id)?.code || '';
   const creatorName = (id) => users.find((u) => u.id === id)?.name || 'Unknown';
 
-  // Remember the dashboard's selected channel/stage filter so returning here
-  // (e.g. Back from an order) lands on the same tab, not reset to "All channels".
-  const [stageFilter, setStageFilter] = useState(() => sessionStorage.getItem('ajko_dash_stage') || null);
+  // Remember the dashboard's selected channel so returning here (e.g. Back from
+  // an order) lands on the same channel, not reset to "All channels".
   const [channelFilter, setChannelFilter] = useState(() => sessionStorage.getItem('ajko_dash_channel') || 'all');
-  useEffect(() => {
-    if (stageFilter) sessionStorage.setItem('ajko_dash_stage', stageFilter);
-    else sessionStorage.removeItem('ajko_dash_stage');
-  }, [stageFilter]);
   useEffect(() => { sessionStorage.setItem('ajko_dash_channel', channelFilter); }, [channelFilter]);
 
-  // Render only a page of cards at a time (counts/data below still use ALL
-  // orders — only the rendered list is capped). Resets when the filter changes.
+  // Render only a page of cards at a time; resets when the channel changes.
   const [shown, setShown] = useState(20);
-  useEffect(() => { setShown(20); }, [stageFilter, channelFilter]);
+  useEffect(() => { setShown(20); }, [channelFilter]);
 
   // Left-side channel-search entry point (an additional way to jump to a channel;
   // reuses the existing setChannelFilter — no selection-logic change).
@@ -73,22 +67,7 @@ function DashboardHome() {
     bar.scrollLeft = Math.max(0, bar.scrollLeft + delta);
   }, [channelFilter, channels.length]);
 
-  const newEdited = orders.filter((o) => o.stage === 'newedited').length;
-  const counts = {
-    new: orders.filter((o) => o.stage === 'new').length + newEdited, // rolls up New (Edited)
-    newEdited,
-    inprogress: orders.filter((o) => o.stage === 'inprogress').length,
-    rework: orders.filter((o) => o.stage === 'rework').length,
-    ready: orders.filter((o) => o.stage === 'ready').length,
-    overdue: orders.filter((o) => o.isOverdue).length,
-  };
-
-  const filtered = orders.filter((o) => {
-    if (channelFilter !== 'all' && o.channelId !== channelFilter) return false;
-    if (!stageFilter) return true;
-    if (stageFilter === 'overdue') return o.isOverdue;
-    return matchesStageFilter(o.stage, stageFilter);
-  });
+  const filtered = orders.filter((o) => (channelFilter === 'all' || o.channelId === channelFilter));
 
   return (
     <div className="app-shell">
@@ -116,23 +95,6 @@ function DashboardHome() {
           <RoleBadge role={profile.role} />
         </div>
 
-        <div className="stat-row four">
-          <StatCard label="Team processed" sub={counts.newEdited > 0 ? `${counts.newEdited} edited` : ''} num={counts.new} color="var(--new)" active={stageFilter === 'new'} onClick={() => setStageFilter(stageFilter === 'new' ? null : 'new')} />
-          <StatCard label="Vendor processed" num={counts.inprogress} color="var(--blue)" active={stageFilter === 'inprogress'} onClick={() => setStageFilter(stageFilter === 'inprogress' ? null : 'inprogress')} />
-          <StatCard label="Rework" num={counts.rework} color="var(--amber)" active={stageFilter === 'rework'} onClick={() => setStageFilter(stageFilter === 'rework' ? null : 'rework')} />
-          <StatCard label="Vendor ready" num={counts.ready} color="var(--green)" active={stageFilter === 'ready'} onClick={() => setStageFilter(stageFilter === 'ready' ? null : 'ready')} />
-        </div>
-
-        {counts.overdue > 0 && (
-          <div className="card glow-red" style={{ marginTop: 12, cursor: 'pointer' }}
-            onClick={() => setStageFilter(stageFilter === 'overdue' ? null : 'overdue')}>
-            <div className="row-between">
-              <div style={{ fontWeight: 800, color: 'var(--red)' }}>⚠️ {counts.overdue} overdue order{counts.overdue > 1 ? 's' : ''}</div>
-              <span className="faint" style={{ fontSize: 12 }}>{stageFilter === 'overdue' ? 'Showing' : 'Tap to view'}</span>
-            </div>
-          </div>
-        )}
-
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16 }}>
           <button className="icon-btn" style={{ flexShrink: 0 }} aria-label="Search channels" onClick={() => { setChanQuery(''); setChanSearch(true); }}><IcSearch size={18} /></button>
           <div className="pill-row channel-bar" style={{ flex: 1 }} ref={channelBarRef}>
@@ -143,7 +105,7 @@ function DashboardHome() {
           </div>
         </div>
 
-        <div className="section-title">{stageFilter ? `${filtered.length} order${filtered.length === 1 ? '' : 's'}` : 'Recent orders'}</div>
+        <div className="section-title">{channelFilter !== 'all' ? `${filtered.length} order${filtered.length === 1 ? '' : 's'}` : 'Recent orders'}</div>
         {filtered.length === 0 ? (
           <div className="empty"><div className="big">📦</div>No orders yet</div>
         ) : (
@@ -185,25 +147,12 @@ function DashboardHome() {
   );
 }
 
-function StatCard({ label, num, color, active, onClick, sub }) {
-  return (
-    <button className="stat-card" onClick={onClick} style={active ? { boxShadow: `0 0 0 2px ${color}, var(--shadow)` } : {}}>
-      <div className="num" style={{ color }}>{num}</div>
-      <div className="lbl">{label}{sub ? <span className="faint" style={{ display: 'block', fontSize: 10, fontWeight: 600 }}>{sub}</span> : null}</div>
-    </button>
-  );
-}
-
 function VendorHome() {
   const { profile, build } = useAuth();
   const nav = useNavigate();
   const { data: rawOrders } = useOrders(profile);
   const { data: channels } = useChannels(profile);
   const orders = useMemo(() => decorateOrders(rawOrders), [rawOrders]);
-
-  const active = orders.filter((o) => !isDone(o.stage)).length;
-  const overdue = orders.filter((o) => o.isOverdue).length;
-  const done = orders.filter((o) => isDone(o.stage)).length;
 
   return (
     <div className="app-shell">
@@ -220,18 +169,6 @@ function VendorHome() {
       <div className="screen screen-pad-bottom">
         <div style={{ marginBottom: 16 }}>
           <GreetingMascot profile={profile} orders={orders} />
-        </div>
-
-        {overdue > 0 && (
-          <div className="card glow-red" style={{ marginBottom: 14 }}>
-            <div style={{ fontWeight: 800, color: 'var(--red)' }}>⚠️ {overdue} order{overdue > 1 ? 's' : ''} overdue — please prioritise</div>
-          </div>
-        )}
-
-        <div className="stat-row" style={{ marginBottom: 18 }}>
-          <div className="stat-card"><div className="num" style={{ color: 'var(--blue)' }}>{active}</div><div className="lbl">Active</div></div>
-          <div className="stat-card"><div className="num" style={{ color: 'var(--red)' }}>{overdue}</div><div className="lbl">Overdue</div></div>
-          <div className="stat-card"><div className="num" style={{ color: 'var(--green)' }}>{done}</div><div className="lbl">Done</div></div>
         </div>
 
         <div className="section-title">My channels</div>
