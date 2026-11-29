@@ -1,5 +1,5 @@
 import {
-  IcHome, IcOrders, IcMembers, IcSettings, IcProfile, IcPhoneOutgoing, IcFollowup,
+  IcHome, IcOrders, IcMembers, IcSettings, IcProfile, IcPhoneOutgoing, IcFollowup, IcCheck,
 } from './Icons';
 
 const NAVS = {
@@ -8,6 +8,7 @@ const NAVS = {
     { to: '/do-calls', label: 'Do Calls', icon: IcPhoneOutgoing },
     { to: '/orders', label: 'Orders', icon: IcOrders },
     { to: '/followups', label: 'Tracker', icon: IcFollowup },
+    { to: '/approvals', label: 'Approvals', icon: IcCheck },
     { to: '/members', label: 'Members', icon: IcMembers },
     { to: '/settings', label: 'Settings', icon: IcSettings },
   ],

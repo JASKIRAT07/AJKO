@@ -82,7 +82,7 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
   };
 
   return (
-    <div className={`card card-order ${overdue ? 'glow-red' : 'stage-glow'}`} style={overdue ? { marginBottom: 10 } : { marginBottom: 10, ...stageGlowStyle(stageColor) }}>
+    <div className={`card card-order ${overdue ? 'glow-red' : 'stage-glow-plain'}`} style={overdue ? { marginBottom: 10 } : { marginBottom: 10, ...stageGlowStyle(stageColor) }}>
       {/* Line 1: AJKO order number · View details (centre) · status badge */}
       <div className="oc-top">
         <div className="order-no" onClick={go} style={{ cursor: 'pointer' }}>{order.appOrderNo}</div>

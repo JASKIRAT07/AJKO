@@ -3,7 +3,7 @@
 // them) and keeps all its own state in `orderFollowups`. The follow-up stage
 // list below is INDEPENDENT of the order pipeline (src/utils/format.js STAGES).
 import {
-  doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
+  doc, getDoc, getDocs, collection, addDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { toDate, STAGE_ORDER } from './format';
@@ -666,6 +666,47 @@ export async function deleteFollowupItem(followupId, itemLetter, actor) {
       });
     } catch (e) { console.error('AJKO order delete sync failed', e); }
   }
+}
+
+// ---- Deletion approvals (staff request → admin approves/rejects) ----------
+// Staff (team) cannot delete directly — they raise a request that an admin
+// reviews in the Approvals tab. One pending request per item.
+export async function createDeleteRequest(followup, item, actor) {
+  await addDoc(collection(db, 'deleteRequests'), {
+    followupId: followup.id,
+    jewelCamNumber: followup.jewelCamNumber || '',
+    itemLetter: item.letter,
+    itemName: item.name || '',
+    source: item.source || '',
+    orderId: item.orderId || null,
+    appOrderNo: item.appOrderNo || '',
+    requestedById: actor?.id || '',
+    requestedBy: actor?.name || actor?.code || 'Staff',
+    requestedAt: serverTimestamp(),
+    status: 'pending',
+  });
+}
+
+// Admin approves → performs the actual (soft, two-way) delete, then marks the
+// request approved. Attributed to the approving admin; the request keeps the
+// full audit (who requested, who approved, when).
+export async function approveDeleteRequest(reqId, request, actor) {
+  await deleteFollowupItem(request.followupId, request.itemLetter, actor);
+  await updateDoc(doc(db, 'deleteRequests', reqId), {
+    status: 'approved',
+    reviewedById: actor?.id || '',
+    reviewedBy: actor?.name || actor?.code || 'Admin',
+    reviewedAt: serverTimestamp(),
+  });
+}
+
+export async function rejectDeleteRequest(reqId, actor) {
+  await updateDoc(doc(db, 'deleteRequests', reqId), {
+    status: 'rejected',
+    reviewedById: actor?.id || '',
+    reviewedBy: actor?.name || actor?.code || 'Admin',
+    reviewedAt: serverTimestamp(),
+  });
 }
 
 // Set (or clear) the order-level assignee.

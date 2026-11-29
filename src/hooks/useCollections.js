@@ -142,6 +142,16 @@ export function useDoCalls(enabled) {
   );
 }
 
+// Deletion-approval requests (tracker). Admin + team read; team create; admin
+// approves/rejects. Gated by `enabled` so vendors never subscribe.
+export function useDeleteRequests(enabled) {
+  return useLiveQuery(
+    () => (enabled ? collection(db, 'deleteRequests') : null),
+    [enabled],
+    (a, b) => ms(b.requestedAt) - ms(a.requestedAt), // newest first
+  );
+}
+
 // Order Follow-up records (admin + team only). A NEW, SEPARATE collection
 // (`orderFollowups`) — never mixed with `orders`, which it only reads. Gated by
 // `enabled` so vendors never subscribe.

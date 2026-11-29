@@ -145,7 +145,6 @@ function FollowupCard({ followup }) {
   const stage = fuStage(followup.repStage);
   const stageColor = stage.color;
   const checked = followup.checkedToday;
-  const itemName = multi ? `${items.length} items` : (items[0]?.name || '');
   // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
   const itemLines = items.map((it) => ({
     letter: it.letter,
@@ -153,6 +152,9 @@ function FollowupCard({ followup }) {
       ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
       : [it.channel, it.supplierCode].filter(Boolean).join(' · ')) || '—',
   }));
+  // Single-item cards lead with the item NAME, then its source, on one line.
+  const singleSrc = itemLines[0] ? itemLines[0].text : '';
+  const singleLine = [items[0]?.name, singleSrc && singleSrc !== '—' ? singleSrc : ''].filter(Boolean).join(' · ') || '—';
   const di = dueInfo(followup.dueMs);
   const openTasks = followup.openTasks || [];
 
@@ -165,7 +167,7 @@ function FollowupCard({ followup }) {
           <div className="fu2-jk">
             <span className="fu2-jk-label">Jewelkam order ·</span>
             <span className="fu2-num">{followup.jewelCamNumber}</span>
-            {itemName && <span className="fu2-item">{itemName}</span>}
+            {multi && <span className="fu2-item">{items.length} items</span>}
             {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           </div>
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
@@ -188,7 +190,7 @@ function FollowupCard({ followup }) {
         <span className="dot" style={{ background: stageColor }} /> {stage.label}
       </div>
 
-      {/* Channel + supplier — per item for multi-item orders */}
+      {/* Item name + channel + supplier, with a small Open button on the same row */}
       <div className="fu2-sub" onClick={go}>
         {multi ? (
           <div className="fu2-itemlines">
@@ -197,13 +199,10 @@ function FollowupCard({ followup }) {
             ))}
           </div>
         ) : (
-          <span className="fu2-ao">{itemLines[0] ? itemLines[0].text : '—'}</span>
+          <span className="fu2-ao">{singleLine}</span>
         )}
-        {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`} style={{ marginLeft: 'auto' }}>⚑ {openTasks.length}</span>}
-      </div>
-
-      <div className="fu2-actions">
-        <button className="btn fu2-open" onClick={go}>Open →</button>
+        {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
+        <button className="btn fu2-open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
     </div>
   );

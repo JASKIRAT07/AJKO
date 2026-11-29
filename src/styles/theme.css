@@ -960,3 +960,10 @@ body {
 .fu-stage-chips .chip { padding: 4px 9px; font-size: 11.5px; }
 .fu-searchbox { padding: 0 10px; }
 .fu-searchbox .input { padding: 6px 4px; }
+
+/* Jewelkam order number in deep blue */
+.fu2-jk-label, .fu2-num { color: #1E40AF; }
+/* One-line item/SP row with a small Open button on the right */
+.fu2-sub { flex-wrap: nowrap; }
+.fu2-sub .fu2-ao { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fu2-open { margin-left: auto; padding: 5px 12px; font-size: 12.5px; }

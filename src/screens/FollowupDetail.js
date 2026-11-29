@@ -3,11 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { useUsersOnce } from '../hooks/useCollections';
+import { useUsersOnce, useDeleteRequests } from '../hooks/useCollections';
 import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   toggleTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
+  createDeleteRequest,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -16,9 +17,10 @@ import { IcBack } from '../components/Icons';
 export default function FollowupDetail() {
   const { id } = useParams();
   const fid = decodeURIComponent(id);
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const nav = useNavigate();
   const { data: users } = useUsersOnce();
+  const { data: delReqs } = useDeleteRequests(!!profile);
 
   const [raw, setRaw] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +52,10 @@ export default function FollowupDetail() {
   const history = useMemo(() => [...((f && f.history) || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)), [f]);
   const openTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => !t.done), [f]);
   const doneTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => t.done), [f]);
+  // Item letters with a pending deletion request (staff → admin approval).
+  const pendingDelete = useMemo(() => new Set(
+    delReqs.filter((r) => r.followupId === fid && r.status === 'pending').map((r) => r.itemLetter),
+  ), [delReqs, fid]);
 
   const onAssign = async (e) => {
     const u = assignable.find((x) => x.id === e.target.value);
@@ -64,6 +70,13 @@ export default function FollowupDetail() {
     if (!window.confirm(msg)) return;
     try { await deleteFollowupItem(fid, it.letter, profile); }
     catch (e) { alert(`Could not delete: ${e.message || e}`); }
+  };
+
+  // Staff can't delete directly — they raise a request for admin approval.
+  const onRequestDelete = async (it) => {
+    if (!window.confirm(`Request deletion of item ${it.letter}${it.name ? ` (${it.name})` : ''} from order ${f.jewelCamNumber}?\n\nAn admin will review and approve it.`)) return;
+    try { await createDeleteRequest(f, it, profile); alert('Deletion request sent for admin approval.'); }
+    catch (e) { alert(`Could not send request: ${e.message || e}`); }
   };
 
   const startEdit = (it) => { setEditing(it.letter); setEdit({ channel: it.channel || 'WhatsApp', supplierCode: it.supplierCode || '' }); };
@@ -116,8 +129,9 @@ export default function FollowupDetail() {
                 {!gone && it.source !== 'ajko' && (
                   <button className="fu-del-btn" title="Edit details" onClick={() => startEdit(it)}>✏️</button>
                 )}
-                {!gone && (
-                  <button className="fu-del-btn" title={`Delete item ${it.letter}`} onClick={() => onDeleteItem(it)}>🗑</button>
+                {!gone && (pendingDelete.has(it.letter)
+                  ? <span className="badge" style={{ background: '#f59e0b1a', color: '#b45309', fontSize: 10.5 }}>⏳ Requested</span>
+                  : <button className="fu-del-btn" title={isAdmin ? `Delete item ${it.letter}` : 'Request deletion'} onClick={() => (isAdmin ? onDeleteItem(it) : onRequestDelete(it))}>🗑</button>
                 )}
               </div>
               <div className="fu-meta" style={{ marginTop: 6 }}>

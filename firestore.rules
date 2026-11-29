@@ -116,6 +116,14 @@ service cloud.firestore {
       allow read, write: if isAdmin() || isTeam();
     }
 
+    // Deletion approvals — staff raise a request, admin approves/rejects.
+    // Admin + team read; admin + team create (staff requests); only admin
+    // updates (approve/reject) or deletes.
+    match /deleteRequests/{id} {
+      allow read, create: if isAdmin() || isTeam();
+      allow update, delete: if isAdmin();
+    }
+
     match /counters/{id} {
       allow read, write: if signedIn();
     }

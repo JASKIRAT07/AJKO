@@ -8,6 +8,7 @@ import OrderDetail from './screens/OrderDetail';
 import CreateOrder from './screens/CreateOrder';
 import Followups from './screens/Followups';
 import FollowupDetail from './screens/FollowupDetail';
+import Approvals from './screens/Approvals';
 import Notifications from './screens/Notifications';
 import NotificationSettings from './screens/NotificationSettings';
 import Search from './screens/Search';
@@ -62,6 +63,7 @@ function Shell() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/followups" element={<RequireRole roles={['admin', 'team']}><Followups /></RequireRole>} />
         <Route path="/followups/:id" element={<RequireRole roles={['admin', 'team']}><FollowupDetail /></RequireRole>} />
+        <Route path="/approvals" element={<RequireRole roles={['admin']}><Approvals /></RequireRole>} />
 
         {/* Admin + team only */}
         <Route path="/create" element={<RequireRole roles={['admin', 'team']}><CreateOrder /></RequireRole>} />
