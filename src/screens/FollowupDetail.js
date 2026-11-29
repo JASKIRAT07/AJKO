@@ -57,7 +57,7 @@ export default function FollowupDetail() {
   if (loading) {
     return (
       <div className="app-shell">
-        <div className="topbar"><button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button><h1>Follow-up</h1></div>
+        <div className="topbar"><button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button><h1>Order Tracker</h1></div>
         <div className="full-center" style={{ minHeight: '60vh' }}><div className="spinner" /></div>
       </div>
     );
@@ -65,8 +65,8 @@ export default function FollowupDetail() {
   if (!f) {
     return (
       <div className="app-shell">
-        <div className="topbar"><button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button><h1>Follow-up</h1></div>
-        <div className="empty"><div className="big">🔍</div>This follow-up no longer exists.</div>
+        <div className="topbar"><button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button><h1>Order Tracker</h1></div>
+        <div className="empty"><div className="big">🔍</div>This order no longer exists.</div>
       </div>
     );
   }

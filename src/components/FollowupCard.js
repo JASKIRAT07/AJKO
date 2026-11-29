@@ -125,21 +125,36 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   );
 }
 
+// Due date → { date, sub (days left / overdue / status), color }.
+function dueInfo(dueMs) {
+  if (typeof dueMs !== 'number') return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(dueMs).setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
+  let sub; let color;
+  if (diff < 0) { sub = `${Math.abs(diff)} day${Math.abs(diff) === 1 ? '' : 's'} overdue`; color = '#ef4444'; }
+  else if (diff === 0) { sub = 'Due today'; color = '#f97316'; }
+  else if (diff <= 3) { sub = `${diff} day${diff === 1 ? '' : 's'} left`; color = '#f59e0b'; }
+  else { sub = `${diff} days left`; color = 'var(--ink-soft)'; }
+  return { date: formatDate(dueMs), sub, color };
+}
+
 function FollowupCard({ followup, actor }) {
   const nav = useNavigate();
   const [acting, setActing] = useState(null);
-  const items = followup.items || [];
+  const items = followup.activeItems || followup.items || [];
   const multi = items.length > 1;
   const stage = fuStage(followup.repStage);
   const stageColor = stage.color;
   const checked = followup.checkedToday;
   const itemName = multi ? `${items.length} items` : (items[0]?.name || '');
-  // Source line: AJKO → "AO-xxx · supplier"; non-AJKO → "channel · supplier/code".
-  const srcParts = items.map((it) => (it.source === 'ajko'
-    ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
-    : [it.channel, it.supplierCode].filter(Boolean).join(' · '))).filter(Boolean);
-  const sourceLine = [...new Set(srcParts)].join('   ·   ');
-  const dueTxt = typeof followup.dueMs === 'number' ? formatDate(followup.dueMs) : '';
+  // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
+  const itemLines = items.map((it) => ({
+    letter: it.letter,
+    text: (it.source === 'ajko'
+      ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
+      : [it.channel, it.supplierCode].filter(Boolean).join(' · ')) || '—',
+  }));
+  const di = dueInfo(followup.dueMs);
   const openTasks = followup.openTasks || [];
 
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
@@ -161,7 +176,12 @@ function FollowupCard({ followup, actor }) {
           {followup.status === 'complete'
             ? <span className="fu2-check done">Complete · Ready NPD</span>
             : <span className={`fu2-check ${checked ? 'done' : 'pending'}`}>Today’s check · {checked ? 'Done' : 'Pending'}</span>}
-          {dueTxt && <span className="fu2-due">{dueTxt}</span>}
+          {di && (
+            <div className="fu2-duebox">
+              <div className="fu2-duerow"><span className="fu2-duelabel">Due date</span><span className="fu2-due">{di.date}</span></div>
+              <div className="fu2-duesub" style={{ color: di.color }}>{di.sub}</div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -170,9 +190,18 @@ function FollowupCard({ followup, actor }) {
         <span className="dot" style={{ background: stageColor }} /> {stage.label}
       </div>
 
+      {/* Channel + supplier — per item for multi-item orders */}
       <div className="fu2-sub" onClick={go}>
-        <span className="fu2-ao">{sourceLine || '—'}</span>
-        {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
+        {multi ? (
+          <div className="fu2-itemlines">
+            {itemLines.map((il) => (
+              <div key={il.letter} className="fu2-itemline"><span className="fu2-itemtag">Item {il.letter}</span> <span className="fu2-ao">{il.text}</span></div>
+            ))}
+          </div>
+        ) : (
+          <span className="fu2-ao">{itemLines[0] ? itemLines[0].text : '—'}</span>
+        )}
+        {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`} style={{ marginLeft: 'auto' }}>⚑ {openTasks.length}</span>}
       </div>
 
       <div className="fu2-actions">

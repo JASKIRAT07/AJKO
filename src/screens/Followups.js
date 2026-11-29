@@ -80,7 +80,13 @@ export default function Followups() {
   const [showNew, setShowNew] = useState(false);
   const [sort, setSort] = useState('latest');
   const [urgentOnly, setUrgentOnly] = useState(false);
+  const [vendorFilter, setVendorFilter] = useState('');
   const [showRange, setShowRange] = useState(false);
+
+  // Distinct vendors/suppliers across active items (for the vendor filter).
+  const vendors = useMemo(() => [...new Set(
+    activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
+  )].sort((a, b) => a.localeCompare(b)), [activeFollowups]);
 
   const openList = activeFollowups.filter((f) => f.status === 'open');
   const checkedToday = openList.filter((f) => f.checkedToday).length;
@@ -88,6 +94,7 @@ export default function Followups() {
   const list = useMemo(() => {
     let out = activeFollowups;
     if (urgentOnly) out = out.filter((f) => f.urgent);
+    if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (stageKey) {
       out = out.filter((f) => (stageKey === FU_DONE
         ? f.status === 'complete'
@@ -120,7 +127,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -151,7 +158,7 @@ export default function Followups() {
   return (
     <div className="app-shell">
       <div className="topbar">
-        <h1 style={{ flex: 1 }}>Order Follow-up</h1>
+        <h1 style={{ flex: 1 }}>Order Tracker</h1>
         <div className="fu-seg" style={{ padding: 2 }}>
           <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')} style={{ padding: '7px 12px' }}>List</button>
           <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')} style={{ padding: '7px 12px' }}>Map</button>
@@ -206,6 +213,13 @@ export default function Followups() {
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Urgency</div>
                 <button type="button" className={`fu-urgent-btn ${urgentOnly ? 'on' : ''}`} aria-pressed={urgentOnly} onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
+              </div>
+              <div className="fu-filter-block">
+                <div className="fu-filter-label">Vendor / supplier</div>
+                <select className="select" value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)}>
+                  <option value="">All vendors</option>
+                  {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
               </div>
               <div className="fu-filter-block fu-filter-inline">
                 <div className="fu-filter-label" style={{ marginBottom: 0 }}>Due date</div>

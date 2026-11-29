@@ -927,3 +927,14 @@ body {
 .fu-stat-grid .fu-stat { padding: 11px 4px 9px; }
 .fu-stat-grid .fu-stat-n { font-size: 22px; }
 .fu-stat-grid .fu-stat-l { font-size: 9.5px; }
+
+/* Follow-up card — due-date box (label left, date right, status below) */
+.fu2-duebox { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.fu2-duerow { display: flex; align-items: baseline; gap: 8px; }
+.fu2-duelabel { font-size: 11px; color: var(--ink-faint); font-weight: 600; }
+.fu2-duesub { font-size: 12px; font-weight: 700; }
+
+/* Follow-up card — per-item channel + supplier lines (multi-item orders) */
+.fu2-itemlines { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.fu2-itemline { font-size: 14px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.fu2-itemtag { font-size: 11.5px; font-weight: 800; color: var(--ink-soft); flex: 0 0 auto; }

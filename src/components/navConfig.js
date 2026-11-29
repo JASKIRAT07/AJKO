@@ -7,7 +7,7 @@ const NAVS = {
     { to: '/', label: 'Home', icon: IcHome },
     { to: '/do-calls', label: 'Do Calls', icon: IcPhoneOutgoing },
     { to: '/orders', label: 'Orders', icon: IcOrders },
-    { to: '/followups', label: 'Follow-up', icon: IcFollowup },
+    { to: '/followups', label: 'Tracker', icon: IcFollowup },
     { to: '/members', label: 'Members', icon: IcMembers },
     { to: '/settings', label: 'Settings', icon: IcSettings },
   ],
@@ -15,7 +15,7 @@ const NAVS = {
     { to: '/', label: 'Home', icon: IcHome },
     { to: '/do-calls', label: 'Do Calls', icon: IcPhoneOutgoing },
     { to: '/orders', label: 'Orders', icon: IcOrders },
-    { to: '/followups', label: 'Follow-up', icon: IcFollowup },
+    { to: '/followups', label: 'Tracker', icon: IcFollowup },
     { to: '/profile', label: 'Profile', icon: IcProfile },
   ],
   vendor: [
