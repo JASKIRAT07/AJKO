@@ -1,15 +1,21 @@
-import { STAGE_ORDER, STAGES } from '../utils/format';
+import { STAGE_ORDER, STAGES, VENDOR_LAST_STAGE } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 export default function StagePipeline({ stage, compact }) {
+  const { isVendor } = useAuth();
+  // Vendors only see the pipeline up to Shop ready; team/admin see all stages.
+  const order = isVendor ? STAGE_ORDER.slice(0, STAGE_ORDER.indexOf(VENDOR_LAST_STAGE) + 1) : STAGE_ORDER;
   const isRework = stage === 'rework';
   const isEdited = stage === 'newedited';
   const effective = isRework ? 'inprogress' : (isEdited ? 'new' : stage);
-  const currentIdx = STAGE_ORDER.indexOf(effective);
-  const last = STAGE_ORDER.length - 1;
+  let currentIdx = order.indexOf(effective);
+  // Order is past a vendor's visible range → show it through their last stage.
+  if (currentIdx === -1 && STAGE_ORDER.indexOf(effective) > order.length - 1) currentIdx = order.length - 1;
+  const last = order.length - 1;
 
   return (
     <div className="pipeline">
-      {STAGE_ORDER.map((s, i) => {
+      {order.map((s, i) => {
         const reached = i <= currentIdx;
         const isCurrent = i === currentIdx;
         const color = isRework && isCurrent ? STAGES.rework.color

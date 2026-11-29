@@ -41,7 +41,7 @@ export const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
 export const FU_OPEN_STAGES = FU_STAGES.filter((s) => !FU_TERMINAL.includes(s.key));
 // Tracker-only stages that have no AJKO pipeline equivalent — once a human sets
 // one on an AJKO item, the AJKO sync must NOT revert it.
-export const FU_TRACKER_ONLY = ['order_fulfilled', 'pk_order', 'on_hold', 'customer_cancelled'];
+export const FU_TRACKER_ONLY = ['pk_order', 'on_hold', 'customer_cancelled'];
 
 // Every possible stage shown as a count box at the top. The last three are
 // display-only for now (no item is set to them yet).
@@ -134,8 +134,9 @@ export function decorateFollowup(f) {
     status,
     repStage: repStageOf(activeItems),
     dueMs: earliestDue(activeItems),
-    // "Checked today" only when EVERY active item has an action logged today.
-    checkedToday: activeItems.length > 0 && activeItems.every((it) => isToday(it.lastCheckedDate)),
+    // "Checked today" = a TAKE ACTION was logged today (via the button). Stage
+    // changes from the AJKO order / a karigar go to history but DON'T count.
+    checkedToday: (f.history || []).some((h) => h.source === 'action' && isToday(h.timestamp)),
     tasks,
     openTasks,
     attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
@@ -155,6 +156,7 @@ const AJKO_TO_FU = {
   ready: 'vendor_ready',
   handedover: 'shop_ready',
   ready_npd: 'ready_npd',
+  order_fulfilled: 'order_fulfilled',
 };
 export function mapOrderStage(orderStage) {
   return AJKO_TO_FU[orderStage] || 'team_processed';
@@ -168,6 +170,7 @@ const FU_TO_AJKO = {
   vendor_ready: 'ready',
   shop_ready: 'handedover',
   ready_npd: 'ready_npd',
+  order_fulfilled: 'order_fulfilled',
 };
 
 // Push a follow-up stage change back onto the real AJKO order (full two-way
@@ -504,6 +507,7 @@ export async function logAction(followupId, {
     stageChange,
     task: taskNote,
     itemLetter: itemLetter || null,
+    source: 'action', // a real Take action — this is what marks "checked today"
     timestamp: now,
   };
 

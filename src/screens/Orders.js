@@ -15,6 +15,7 @@ const FILTERS = [
   { key: 'ready', label: 'Vendor ready' },
   { key: 'handedover', label: 'Shop ready' },
   { key: 'ready_npd', label: 'Ready NPD' },
+  { key: 'order_fulfilled', label: 'Order fulfilled' },
   { key: 'overdue', label: 'Overdue' },
 ];
 

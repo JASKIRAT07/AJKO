@@ -13,11 +13,14 @@ export const STAGES = {
   handedover: { key: 'handedover', label: 'Shop ready', color: STAGE_COLORS.shop_ready, glow: 'glow-teal' },
   rework: { key: 'rework', label: 'Rework', color: STAGE_COLORS.rework, glow: 'glow-amber' },
   ready_npd: { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd, glow: 'glow-green' },
+  order_fulfilled: { key: 'order_fulfilled', label: 'Order fulfilled', color: STAGE_COLORS.order_fulfilled, glow: 'glow-green' },
 };
 
 // Linear pipeline (rework + newedited are off-path, handled separately).
-// ready_npd is the new terminal stage, after handedover (Shop ready).
-export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover', 'ready_npd'];
+// Vendors only ever see/act up to handedover (Shop ready); the rest is team/admin.
+export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover', 'ready_npd', 'order_fulfilled'];
+// How far a vendor's pipeline/actions go (Shop ready). Team/admin see all.
+export const VENDOR_LAST_STAGE = 'handedover';
 
 // "New (Edited)" rolls up into New for filtering/counting. A vendor progresses
 // it forward exactly like a fresh New order.
@@ -42,7 +45,8 @@ export const STAGE_TRANSITIONS = {
     { to: 'new', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
   ],
   ready: [
-    { to: 'handedover', label: 'Hand over', kind: 'primary', roles: ['vendor', 'admin'] },
+    // Shop ready = team/admin only (they physically receive the item). NOT vendor.
+    { to: 'handedover', label: 'Hand over', kind: 'primary', roles: ['team', 'admin'] },
     { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
     { to: 'inprogress', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
   ],
@@ -52,12 +56,16 @@ export const STAGE_TRANSITIONS = {
   handedover: [
     { to: 'ready_npd', label: 'Mark Ready NPD', kind: 'primary', roles: ['admin', 'team'] },
     { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
-    { to: 'ready', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
+    { to: 'ready', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
-  // Final stage — shop-side, so admin/team only (vendor isn't involved once the
-  // goods are with the shop). Reversible back to Shop ready.
+  // Final stages — shop-side, so admin/team only (vendor isn't involved once the
+  // goods are with the shop).
   ready_npd: [
+    { to: 'order_fulfilled', label: 'Mark fulfilled', kind: 'primary', roles: ['admin', 'team'] },
     { to: 'handedover', label: 'Move back', kind: 'ghost', roles: ['admin', 'team'] },
+  ],
+  order_fulfilled: [
+    { to: 'ready_npd', label: 'Move back', kind: 'ghost', roles: ['admin', 'team'] },
   ],
 };
 
@@ -65,8 +73,9 @@ export function allowedTransitions(stage, role) {
   return (STAGE_TRANSITIONS[stage] || []).filter((t) => t.roles.includes(role));
 }
 
-// Stages that count as "finished" (no urgency pressure). Ready NPD is terminal.
-export const DONE_STAGES = ['ready', 'handedover', 'ready_npd'];
+// Stages that count as "finished" (no urgency pressure). Ready NPD / Order
+// fulfilled are terminal.
+export const DONE_STAGES = ['ready', 'handedover', 'ready_npd', 'order_fulfilled'];
 export const isDone = (stage) => DONE_STAGES.includes(stage);
 
 export const PURITY_OPTIONS = ['9kt', '10kt', '14kt', '18kt', '20kt', '22kt', '24kt'];
