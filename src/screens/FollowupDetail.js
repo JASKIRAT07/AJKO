@@ -228,7 +228,7 @@ export default function FollowupDetail() {
               <div key={i} className="fu-event">
                 <div className="fu-event-head">
                   <span className="fu-event-action">{h.action || 'Note'}</span>
-                  <span className="faint" style={{ fontSize: 11.5 }}>{formatDateTime(h.timestamp)}</span>
+                  <span className="faint" style={{ fontSize: 13 }}>{formatDateTime(h.timestamp)}</span>
                 </div>
                 {h.result && <div className="fu-event-result">{h.result}</div>}
                 <div className="fu-meta" style={{ marginTop: 4 }}>
@@ -242,7 +242,7 @@ export default function FollowupDetail() {
               <div className="fu-event">
                 <div className="fu-event-head">
                   <span className="fu-event-action">Order opened</span>
-                  <span className="faint" style={{ fontSize: 11.5 }}>{formatDateTime(f.createdAt)}</span>
+                  <span className="faint" style={{ fontSize: 13 }}>{formatDateTime(f.createdAt)}</span>
                 </div>
               </div>
             )}

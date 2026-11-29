@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'no-rework-checked-v98';
+export const AUTH_BUILD = 'bigger-history-v99';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);

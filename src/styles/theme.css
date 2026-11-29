@@ -715,7 +715,7 @@ body {
 }
 .fu-meta {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-  margin-top: 7px; font-size: 12px; color: var(--ink-faint); font-family: var(--font-mono);
+  margin-top: 7px; font-size: 13px; color: var(--ink-faint); font-family: var(--font-mono);
 }
 .fu-assignee {
   display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
@@ -778,15 +778,15 @@ body {
 }
 
 /* History timeline */
-.fu-timeline { border-left: 2px solid var(--line); margin-left: 6px; padding-left: 14px; display: flex; flex-direction: column; gap: 14px; }
+.fu-timeline { border-left: 2px solid var(--line); margin-left: 6px; padding-left: 14px; display: flex; flex-direction: column; gap: 16px; }
 .fu-event { position: relative; }
 .fu-event::before {
   content: ''; position: absolute; left: -21px; top: 4px; width: 9px; height: 9px;
   border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft);
 }
 .fu-event-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.fu-event-action { font-weight: 800; font-size: 14px; color: var(--ink); }
-.fu-event-result { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; line-height: 1.45; }
+.fu-event-action { font-weight: 800; font-size: 15.5px; color: var(--ink); }
+.fu-event-result { font-size: 15px; color: var(--ink-soft); margin-top: 4px; line-height: 1.5; }
 
 /* ===== Order Follow-up — tasks / nickname / urgent ===================== */
 .fu-title-sub { font-weight: 600; color: var(--ink-soft); }
