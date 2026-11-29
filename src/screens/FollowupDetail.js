@@ -9,7 +9,7 @@ import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   toggleTask, taskDueSoon,
 } from '../utils/followups';
-import { FuChip, LogActionModal } from '../components/FollowupCard';
+import { FuChip, ActionModal } from '../components/FollowupCard';
 import { IcBack } from '../components/Icons';
 
 export default function FollowupDetail() {
@@ -21,7 +21,7 @@ export default function FollowupDetail() {
 
   const [raw, setRaw] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [logging, setLogging] = useState(false);
+  const [acting, setActing] = useState(null); // itemLetter being acted on
   const [nick, setNick] = useState('');
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export default function FollowupDetail() {
           </button>
         </div>
 
-        {/* Items */}
+        {/* Items — each has its OWN Take action button */}
         <div className="section-title">Items</div>
         {f.items.map((it) => (
           <div key={it.letter} className="card card-tight" style={{ marginBottom: 8 }}>
@@ -116,15 +116,16 @@ export default function FollowupDetail() {
               {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
               {it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>}
             </div>
+            <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
+              Take action · item {it.letter}
+            </button>
           </div>
         ))}
-
-        <button className="btn btn-primary btn-block" style={{ margin: '14px 0' }} onClick={() => setLogging(true)}>Log action</button>
 
         {/* Tasks */}
         <div className="section-title">Tasks</div>
         {openTasks.length === 0 && doneTasks.length === 0 ? (
-          <p className="faint" style={{ fontSize: 13 }}>No tasks. Add one from “Log action”.</p>
+          <p className="faint" style={{ fontSize: 13 }}>No tasks. Add one from an item’s “Take action”.</p>
         ) : (
           <>
             {openTasks.map((t) => (
@@ -172,6 +173,7 @@ export default function FollowupDetail() {
                 {h.result && <div className="fu-event-result">{h.result}</div>}
                 <div className="fu-meta" style={{ marginTop: 4 }}>
                   <span>by {h.by || '—'}</span>
+                  {h.itemLetter && <span className="chip spec-chip">item {h.itemLetter}</span>}
                   {h.stageChange && <span className="chip spec-chip">{h.stageChange}</span>}
                 </div>
               </div>
@@ -180,7 +182,7 @@ export default function FollowupDetail() {
         )}
       </div>
 
-      {logging && <LogActionModal followup={f} actor={profile} onClose={() => setLogging(false)} />}
+      {acting && <ActionModal followup={f} itemLetter={acting} actor={profile} onClose={() => setActing(null)} />}
     </div>
   );
 }

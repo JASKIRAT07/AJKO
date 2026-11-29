@@ -94,7 +94,8 @@ export function decorateFollowup(f) {
     status,
     repStage: repStageOf(items),
     dueMs: earliestDue(items),
-    checkedToday: isToday(f.lastCheckedDate),
+    // "Checked today" only when EVERY item has an action logged today.
+    checkedToday: items.length > 0 && items.every((it) => isToday(it.lastCheckedDate)),
     tasks,
     openTasks,
     // Order resurfaces as "needs attention" when it has an open task due
@@ -106,11 +107,26 @@ export function decorateFollowup(f) {
 }
 
 // ---- Mapping an AJKO order → a follow-up item ----------------------------
+// An order that exists in AJKO has at least been team-processed, so AJKO "New"
+// maps to Team processed; only MANUAL (non-AJKO) items start at "New order".
+const AJKO_TO_FU = {
+  new: 'team_processed',
+  newedited: 'team_processed',
+  inprogress: 'vendor_processed',
+  rework: 'vendor_processed',
+  ready: 'vendor_ready',
+  handedover: 'shop_ready',
+  ready_npd: 'ready_npd',
+};
+export function mapOrderStage(orderStage) {
+  return AJKO_TO_FU[orderStage] || 'team_processed';
+}
+
 function orderToItem(order, letter, supplierCode) {
   return {
     letter,
     name: order.itemName || '—',
-    stage: 'new_order',
+    stage: mapOrderStage(order.stage), // REAL stage mapped from the AJKO order
     channel: 'AJKO',
     supplierCode: supplierCode || '',
     source: 'ajko',
@@ -132,10 +148,11 @@ function orderToItem(order, letter, supplierCode) {
 // re-run never double-creates a doc or double-appends an item.
 export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds) {
   const seen = syncedIds || new Set();
+  const ordersById = {};
   const groups = {};
   for (const o of orders || []) {
     if (o.isDraft) continue; // drafts aren't real orders yet
-    if (o.stage === 'handedover') continue; // delivered — no longer chased
+    ordersById[o.id] = o;
     const num = String(o.storeOrderNo || '').trim();
     if (!num) continue; // can't group without a Jewel Cam number
     const id = jewelCamId(num);
@@ -147,13 +164,10 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
   for (const g of Object.values(groups)) {
     const byCreated = (a, b) => (ms(a.createdAt) || 0) - (ms(b.createdAt) || 0);
     const existing = existingMap[g.id];
-    const have = new Set((existing && existing.items ? existing.items : [])
-      .filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
-    // "pending" = not already an item AND not already written this session.
-    const pending = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
-    if (!pending.length) continue;
 
     if (!existing) {
+      const pending = g.orders.filter((o) => !seen.has(o.id)).sort(byCreated);
+      if (!pending.length) continue;
       const items = pending.map((o, i) => orderToItem(o, letterAt(i), supplierCodeOf(o.channelId)));
       ops.push((b) => b.set(doc(db, 'orderFollowups', g.id), {
         jewelCamNumber: g.num,
@@ -167,18 +181,40 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }));
+      pending.forEach((o) => willMark.push(o.id));
     } else {
       const base = existing.items || [];
-      const added = pending.map((o, i) => orderToItem(o, letterAt(base.length + i), supplierCodeOf(o.channelId)));
-      const items = [...base, ...added];
-      ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), {
-        items,
-        dueDate: earliestDue(items),
-        status: deriveStatus(items),
-        updatedAt: serverTimestamp(),
-      }));
+      const have = new Set(base.filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
+      let changed = false;
+      // (a) Keep each AJKO item's stage in sync with its order's REAL (mapped)
+      //     stage — UNLESS a human has manually overridden it (stageManual).
+      let items = base.map((it) => {
+        if (it.source === 'ajko' && it.orderId && !it.stageManual) {
+          const o = ordersById[it.orderId];
+          if (o) {
+            const mapped = mapOrderStage(o.stage);
+            if (it.stage !== mapped) { changed = true; return { ...it, stage: mapped }; }
+          }
+        }
+        return it;
+      });
+      // (b) Append any AJKO items not yet present.
+      const missing = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
+      if (missing.length) {
+        const added = missing.map((o, i) => orderToItem(o, letterAt(items.length + i), supplierCodeOf(o.channelId)));
+        items = [...items, ...added];
+        changed = true;
+        missing.forEach((o) => willMark.push(o.id));
+      }
+      if (changed) {
+        ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), {
+          items,
+          dueDate: earliestDue(items),
+          status: deriveStatus(items),
+          updatedAt: serverTimestamp(),
+        }));
+      }
     }
-    pending.forEach((o) => willMark.push(o.id));
   }
 
   if (!ops.length) return 0;
@@ -199,7 +235,7 @@ export function unopenedAjkoCount(orders, followups) {
   (followups || []).forEach((f) => (f.items || []).forEach((it) => {
     if (it.source === 'ajko' && it.orderId) have.add(it.orderId);
   }));
-  return (orders || []).filter((o) => !o.isDraft && o.stage !== 'handedover'
+  return (orders || []).filter((o) => !o.isDraft
     && String(o.storeOrderNo || '').trim() && !have.has(o.id)).length;
 }
 
@@ -281,10 +317,14 @@ export async function logAction(followupId, {
   const now = Date.now();
 
   let stageChange = null;
+  // Per-item: only the acted item's last-checked is refreshed, so an order is
+  // "checked today" only once EVERY item has had an action logged today.
   const items = (data.items || []).map((it) => {
+    if (it.letter !== itemLetter) return it;
     const patch = { ...it, lastCheckedDate: now };
-    if (itemLetter && newStage && it.letter === itemLetter && it.stage !== newStage) {
+    if (newStage && it.stage !== newStage) {
       patch.stage = newStage;
+      patch.stageManual = true; // a human set this — auto-sync won't revert it
       stageChange = `${it.letter} → ${fuStage(newStage).label}`;
     }
     return patch;
@@ -315,6 +355,7 @@ export async function logAction(followupId, {
     result: result || '',
     stageChange,
     task: taskNote,
+    itemLetter: itemLetter || null,
     timestamp: now,
   };
 

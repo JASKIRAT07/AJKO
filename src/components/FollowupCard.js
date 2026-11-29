@@ -1,8 +1,9 @@
 import { memo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { initials, formatDate } from '../utils/format';
 import {
-  fuStage, FU_ACTIONS, FU_STAGES, FU_DONE, logAction, jewelCamId,
+  fuStage, FU_ACTIONS, FU_STAGES, logAction, jewelCamId,
 } from '../utils/followups';
 
 // Small stage pill — used on cards, sub-items and the detail view.
@@ -15,28 +16,27 @@ export function FuChip({ stageKey, small }) {
   );
 }
 
-// The "Log action" form — shared by the card (quick log) and the detail view.
-// NO "Call karigar" / "Warn customer" — only logging.
-export function LogActionModal({ followup, actor, onClose }) {
+// Per-item "Take action" window. The item is already selected (no picker) — the
+// window is opened from that item's own button. Rendered via a PORTAL to
+// <body> so its position:fixed overlay never resolves against a transformed
+// ancestor card (which previously made it render as a blank/white screen).
+export function ActionModal({ followup, itemLetter, actor, onClose }) {
+  const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
   const [action, setAction] = useState('');
   const [result, setResult] = useState('');
-  const items = followup.items || [];
-  // Default the stage update to the first still-open item (if any).
-  const firstOpen = items.find((it) => it.stage !== FU_DONE) || items[0];
-  const [itemLetter, setItemLetter] = useState(firstOpen ? firstOpen.letter : '');
   const [newStage, setNewStage] = useState(''); // '' = no change
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
-    if (!action || busy) return;
+    if (!action || busy || !item) return;
     setBusy(true);
     try {
       await logAction(followup.id, {
         action,
         result: result.trim(),
-        itemLetter: newStage ? itemLetter : '',
+        itemLetter: item.letter,
         newStage,
         task: taskNote.trim() ? { note: taskNote.trim(), dueDate: taskDue } : null,
       }, actor);
@@ -47,10 +47,11 @@ export function LogActionModal({ followup, actor, onClose }) {
     }
   };
 
-  return (
+  return createPortal(
     <div className="modal-back" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginTop: 0 }}>Log action · {followup.jewelCamNumber}</h3>
+        <h3 style={{ marginTop: 0 }}>Take action · {followup.jewelCamNumber} item {item ? item.letter : itemLetter}</h3>
+        {item && <p className="faint" style={{ marginTop: -6, fontSize: 12.5 }}>{item.name}</p>}
 
         <div className="section-title" style={{ marginTop: 4 }}>What did you do?</div>
         <div className="pill-row" style={{ marginBottom: 6 }}>
@@ -65,16 +66,11 @@ export function LogActionModal({ followup, actor, onClose }) {
         </div>
 
         <div className="field">
-          <label>Update a stage (optional)</label>
-          <div className="row-2">
-            <select className="select" value={itemLetter} onChange={(e) => setItemLetter(e.target.value)}>
-              {items.map((it) => <option key={it.letter} value={it.letter}>{it.letter} · {it.name}</option>)}
-            </select>
-            <select className="select" value={newStage} onChange={(e) => setNewStage(e.target.value)}>
-              <option value="">No change</option>
-              {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select>
-          </div>
+          <label>Update stage (optional)</label>
+          <select className="select" value={newStage} onChange={(e) => setNewStage(e.target.value)}>
+            <option value="">No change{item ? ` (now ${fuStage(item.stage).label})` : ''}</option>
+            {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>
         </div>
 
         <div className="field">
@@ -91,11 +87,12 @@ export function LogActionModal({ followup, actor, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
           <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={!action || busy} onClick={save}>
-            {busy ? 'Saving…' : 'Save log'}
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -111,13 +108,16 @@ function dueLabel(dueMs) {
 
 function FollowupCard({ followup, actor }) {
   const nav = useNavigate();
-  const [logging, setLogging] = useState(false);
+  const [acting, setActing] = useState(null); // itemLetter being acted on
   const items = followup.items || [];
   const multi = items.length > 1;
   const headline = followup.nickname || (multi ? `${items.length} items` : (items[0]?.name || '—'));
   const due = dueLabel(followup.dueMs);
   const openTasks = followup.openTasks || [];
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
+  // Single-item orders act directly; multi-item orders open detail (per-item
+  // action buttons live there — no whole-order action that hits every item).
+  const onTakeAction = () => (items.length === 1 ? setActing(items[0].letter) : go());
 
   return (
     <div className={`card fu-card fu-card--${followup.repStage} ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10 }}>
@@ -162,10 +162,10 @@ function FollowupCard({ followup, actor }) {
 
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={go}>Open →</button>
-        <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => setLogging(true)}>Log</button>
+        <button className="btn btn-primary" style={{ flex: 1 }} onClick={onTakeAction}>Take action</button>
       </div>
 
-      {logging && <LogActionModal followup={followup} actor={actor} onClose={() => setLogging(false)} />}
+      {acting && <ActionModal followup={followup} itemLetter={acting} actor={actor} onClose={() => setActing(null)} />}
     </div>
   );
 }

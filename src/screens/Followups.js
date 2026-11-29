@@ -132,35 +132,42 @@ export default function Followups() {
           <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${openList.length ? (checkedToday / openList.length) * 100 : 0}%` }} /></div>
         </div>
 
-        {/* All / Pending / Checked + Urgent */}
-        <div className="pill-row" style={{ marginTop: 12 }}>
-          {VIEWS.map((v) => (
-            <button key={v.key} className={`chip ${view === v.key ? 'chip-active' : ''}`} onClick={() => setView(v.key)}>{v.label}</button>
-          ))}
-          <button className="chip fu-urgent-chip" aria-pressed={urgentOnly}
-            style={urgentOnly ? { background: '#ef4444', borderColor: '#ef4444', color: '#fff' } : { color: '#ef4444' }}
-            onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
-          <span style={{ flex: 1 }} />
-        </div>
-
-        {/* Sort toggle */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
-          <span className="faint" style={{ fontSize: 12.5 }}>Sort by</span>
-          <div className="toggle">
-            <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest first</button>
-            <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
+        {/* Filter area — neat, labelled, evenly spaced */}
+        <div className="fu-filters">
+          {/* 1 · Check status */}
+          <div className="fu-filter-block">
+            <div className="fu-filter-label">Check status</div>
+            <div className="fu-seg fu-seg--full">
+              {VIEWS.map((v) => (
+                <button key={v.key} type="button" className={view === v.key ? 'on' : ''} onClick={() => setView(v.key)}>{v.label}</button>
+              ))}
+            </div>
           </div>
-          {urgentOnly && <span className="faint" style={{ fontSize: 11.5 }}>· urgent sorted by due</span>}
-        </div>
 
-        {/* Stage filter chips */}
-        <div className="pill-row" style={{ marginTop: 8 }}>
-          <button className={`chip ${!stageKey ? 'chip-active' : ''}`} onClick={() => setStageKey('')}>All stages</button>
-          {[...FU_OPEN_STAGES, fuStage(FU_DONE)].map((s) => (
-            <button key={s.key} className={`chip ${stageKey === s.key ? 'chip-active' : ''}`}
-              style={stageKey === s.key ? { background: s.color, borderColor: s.color } : {}}
-              onClick={() => setStageKey(stageKey === s.key ? '' : s.key)}>{s.label}</button>
-          ))}
+          {/* 2 · Urgency */}
+          <div className="fu-filter-block">
+            <div className="fu-filter-label">Urgency</div>
+            <button type="button" className={`fu-urgent-btn ${urgentOnly ? 'on' : ''}`} aria-pressed={urgentOnly} onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
+          </div>
+
+          {/* 3 · Due date (label left, sort right) */}
+          <div className="fu-filter-block fu-filter-inline">
+            <div className="fu-filter-label" style={{ marginBottom: 0 }}>Due date</div>
+            <div className="fu-seg">
+              <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest first</button>
+              <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
+            </div>
+          </div>
+
+          {/* 4 · Stage filter chips */}
+          <div className="pill-row fu-stage-chips">
+            <button className={`chip ${!stageKey ? 'chip-active' : ''}`} onClick={() => setStageKey('')}>All stages</button>
+            {[...FU_OPEN_STAGES, fuStage(FU_DONE)].map((s) => (
+              <button key={s.key} className={`chip ${stageKey === s.key ? 'chip-active' : ''}`}
+                style={stageKey === s.key ? { background: s.color, borderColor: s.color, color: '#fff' } : {}}
+                onClick={() => setStageKey(stageKey === s.key ? '' : s.key)}>{s.label}</button>
+            ))}
+          </div>
         </div>
 
         {/* Search + Open a new order */}
