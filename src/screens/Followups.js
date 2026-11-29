@@ -260,7 +260,7 @@ export default function Followups() {
             </div>
 
             {/* Search + Open order */}
-            <div style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+            <div style={{ display: 'flex', gap: 8, margin: '6px 0 2px' }}>
               <div className="fu-searchbox">
                 <IcSearch size={16} />
                 <input className="input" style={{ border: 'none', padding: '8px 4px', background: 'transparent' }}
@@ -274,7 +274,7 @@ export default function Followups() {
             {list.length === 0 ? (
               <div className="empty"><div className="big">📋</div>Nothing here{search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}</div>
             ) : (
-              list.map((f) => <FollowupCard key={f.id} followup={f} actor={profile} />)
+              list.map((f) => <FollowupCard key={f.id} followup={f} />)
             )}
           </>
         )}

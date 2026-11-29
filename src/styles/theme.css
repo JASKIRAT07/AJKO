@@ -947,3 +947,16 @@ body {
 /* Tracker item-wise delete button */
 .fu-del-btn { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 15px; line-height: 1; display: grid; place-items: center; }
 .fu-del-btn:active { transform: scale(.9); }
+
+/* Compact tracker filter area (~40% of its previous height) */
+.fu-filters { gap: 6px; margin: 8px 0 2px; }
+.fu-filter-label { font-size: 9.5px; margin-bottom: 2px; letter-spacing: .02em; }
+.fu-filter-row2 { align-items: flex-end; gap: 10px; }
+.fu-seg { padding: 2px; border-radius: 10px; }
+.fu-seg button { padding: 5px 9px; font-size: 12px; border-radius: 7px; }
+.fu-urgent-btn { padding: 5px 12px; font-size: 12px; border-radius: 10px; }
+.fu-filters .select { padding: 6px 9px; font-size: 12.5px; }
+.fu-stage-chips { gap: 5px; }
+.fu-stage-chips .chip { padding: 4px 9px; font-size: 11.5px; }
+.fu-searchbox { padding: 0 10px; }
+.fu-searchbox .input { padding: 6px 4px; }

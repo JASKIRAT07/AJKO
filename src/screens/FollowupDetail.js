@@ -7,7 +7,7 @@ import { useUsersOnce } from '../hooks/useCollections';
 import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
-  toggleTask, taskDueSoon, deleteFollowupItem,
+  toggleTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -23,6 +23,8 @@ export default function FollowupDetail() {
   const [raw, setRaw] = useState(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(null); // itemLetter being acted on
+  const [editing, setEditing] = useState(null); // manual itemLetter being edited
+  const [edit, setEdit] = useState({ channel: 'WhatsApp', supplierCode: '' });
   const [nick, setNick] = useState('');
 
   useEffect(() => {
@@ -62,6 +64,12 @@ export default function FollowupDetail() {
     if (!window.confirm(msg)) return;
     try { await deleteFollowupItem(fid, it.letter, profile); }
     catch (e) { alert(`Could not delete: ${e.message || e}`); }
+  };
+
+  const startEdit = (it) => { setEditing(it.letter); setEdit({ channel: it.channel || 'WhatsApp', supplierCode: it.supplierCode || '' }); };
+  const saveEdit = async (letter) => {
+    try { await updateManualItem(fid, letter, edit); setEditing(null); }
+    catch (e) { alert(`Could not save: ${e.message || e}`); }
   };
 
   if (loading) {
@@ -105,6 +113,9 @@ export default function FollowupDetail() {
                 {gone
                   ? <span className="badge" style={{ background: `${STAGE_COLORS.customer_cancelled}1a`, color: STAGE_COLORS.customer_cancelled }}><span className="dot" style={{ background: STAGE_COLORS.customer_cancelled }} /> {it.deleted ? 'Deleted' : 'Removed'}</span>
                   : <FuChip stageKey={it.stage} small />}
+                {!gone && it.source !== 'ajko' && (
+                  <button className="fu-del-btn" title="Edit details" onClick={() => startEdit(it)}>✏️</button>
+                )}
                 {!gone && (
                   <button className="fu-del-btn" title={`Delete item ${it.letter}`} onClick={() => onDeleteItem(it)}>🗑</button>
                 )}
@@ -115,6 +126,22 @@ export default function FollowupDetail() {
                 {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
                 {gone ? <span>{it.deleted ? 'Deleted' : 'Deleted in AJKO'}</span> : (it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>)}
               </div>
+              {editing === it.letter && (
+                <div className="card card-tight" style={{ marginTop: 8, background: 'var(--primary-soft)' }}>
+                  <div className="row-2">
+                    <div className="field"><label>Where processed</label>
+                      <select className="select" value={edit.channel} onChange={(e) => setEdit((x) => ({ ...x, channel: e.target.value }))}>
+                        {FU_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select></div>
+                    <div className="field"><label>Supplier code</label>
+                      <input className="input" autoComplete="off" value={edit.supplierCode} onChange={(e) => setEdit((x) => ({ ...x, supplierCode: e.target.value }))} placeholder="e.g. THG" /></div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
+                    <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => setEditing(null)}>Cancel</button>
+                    <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => saveEdit(it.letter)}>Save</button>
+                  </div>
+                </div>
+              )}
               {!gone && (
                 <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
                   Take action · item {it.letter}

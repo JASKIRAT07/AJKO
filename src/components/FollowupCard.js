@@ -138,9 +138,8 @@ function dueInfo(dueMs) {
   return { date: formatDate(dueMs), sub, color };
 }
 
-function FollowupCard({ followup, actor }) {
+function FollowupCard({ followup }) {
   const nav = useNavigate();
-  const [acting, setActing] = useState(null);
   const items = followup.activeItems || followup.items || [];
   const multi = items.length > 1;
   const stage = fuStage(followup.repStage);
@@ -158,7 +157,6 @@ function FollowupCard({ followup, actor }) {
   const openTasks = followup.openTasks || [];
 
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
-  const onTakeAction = () => (items.length === 1 ? setActing(items[0].letter) : go());
 
   return (
     <div className={`card fu-card2 stage-glow-plain ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10, ...stageGlowStyle(stageColor) }}>
@@ -205,11 +203,8 @@ function FollowupCard({ followup, actor }) {
       </div>
 
       <div className="fu2-actions">
-        <button className="btn fu2-take" onClick={onTakeAction}>Take action</button>
-        <button className="btn fu2-open" onClick={go}>Open</button>
+        <button className="btn fu2-open" onClick={go}>Open →</button>
       </div>
-
-      {acting && <ActionModal followup={followup} itemLetter={acting} actor={actor} onClose={() => setActing(null)} />}
     </div>
   );
 }

@@ -278,39 +278,48 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
             return { ...it, removed: true, removedAt: Date.now() };
           }
           const o = ordersById[it.orderId];
-          if (o && !it.removed) {
+          if (o && !it.removed && !it.deleted) {
+            // Item 2: mirror EVERY AJKO change into the tracker item — stage,
+            // item name, supplier/channel code, due date, AO number.
             const mapped = mapOrderStage(o.stage);
-            if (it.stage !== mapped) {
+            const nm = o.itemName || '—';
+            const sc = supplierCodeOf(o.channelId);
+            const due = ms(o.dueDate);
+            const ao = o.appOrderNo || '';
+            if (it.stage !== mapped || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao) {
               changed = true;
-              const last = (o.stageHistory || []).slice(-1)[0] || {};
-              histEntries.push({
-                by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
-                action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(mapped).label}`,
-                stageChange: `${it.letter} → ${fuStage(mapped).label}`, itemLetter: it.letter,
-                source: 'ajko-sync', timestamp: Date.now(),
-              });
-              return { ...it, stage: mapped };
+              if (it.stage !== mapped) { // only a stage move is worth a history line
+                const last = (o.stageHistory || []).slice(-1)[0] || {};
+                histEntries.push({
+                  by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
+                  action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(mapped).label}`,
+                  stageChange: `${it.letter} → ${fuStage(mapped).label}`, itemLetter: it.letter,
+                  source: 'ajko-sync', timestamp: Date.now(),
+                });
+              }
+              return { ...it, stage: mapped, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao };
             }
           }
         }
         return it;
       });
-      // (b) Merge each AJKO order not yet represented. Feature 2: if the card
-      //     has a stub (a manual/series item with no AJKO order), FILL that same
-      //     item with the AJKO supplier/channel + AO number — never a 2nd card
-      //     and never a duplicate item. Only a genuinely new piece is appended.
+      // (b) Add each AJKO order not yet represented. It only COMPLETES an empty
+      //     auto-opened SERIES placeholder (a bare range-opened number). It never
+      //     merges into a manual/WhatsApp item — per item 3 the system makes NO
+      //     automatic decision about duplicates: the AJKO item is appended and
+      //     coexists under the same Jewel Cam number; the user deletes the
+      //     duplicate manually if they want.
       const missing = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
       for (const o of missing) {
-        const stubIdx = items.findIndex((it) => it.source !== 'ajko' && !it.orderId);
+        const stubIdx = items.findIndex((it) => it.source === 'series' && !it.orderId);
         if (stubIdx >= 0) {
-          const stub = items[stubIdx];
           const odue = ms(o.dueDate);
           items = items.map((it, i) => (i === stubIdx ? {
             ...it,
-            name: stub.name && stub.name.trim() ? stub.name : (o.itemName || '—'),
+            name: o.itemName || '—',
             stage: mapOrderStage(o.stage),
             channel: 'AJKO',
-            supplierCode: supplierCodeOf(o.channelId) || stub.supplierCode || '',
+            supplierCode: supplierCodeOf(o.channelId) || '',
             source: 'ajko',
             orderId: o.id,
             appOrderNo: o.appOrderNo || '',
@@ -596,6 +605,24 @@ export async function markItemReadyNpdForOrder(order) {
       updatedAt: serverTimestamp(),
     });
   }
+}
+
+// Edit a NON-AJKO item's details after opening (item 1): where processed
+// (channel) and supplier/SP code. AJKO items are driven by the AJKO order, so
+// they are not editable here.
+export async function updateManualItem(followupId, itemLetter, { channel, supplierCode }) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Order not found.');
+  const items = (snap.data().items || []).map((it) => {
+    if (it.letter !== itemLetter || it.source === 'ajko') return it;
+    return {
+      ...it,
+      channel: channel !== undefined ? channel : it.channel,
+      supplierCode: supplierCode !== undefined ? supplierCode : it.supplierCode,
+    };
+  });
+  await updateDoc(ref, { items, updatedAt: serverTimestamp() });
 }
 
 // Item-wise delete (soft, two-way). Marks THIS tracker item deleted — kept for

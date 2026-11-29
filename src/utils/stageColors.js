@@ -9,7 +9,7 @@ export const STAGE_COLORS = {
   vendor_ready: '#F0652F',
   shop_ready: '#00B3B3',
   ready_npd: '#2E9E3F', // green — used ONLY for Ready NPD
-  order_fulfilled: '#C9A227', // gold (reserved)
+  order_fulfilled: '#C2255C', // raspberry — distinct from the amber Team-processed
   pk_order: '#06C4E0', // ferozi (reserved)
   on_hold: '#6B7280', // reserved
   customer_cancelled: '#B1382F', // reserved
