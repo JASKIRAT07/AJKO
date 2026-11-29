@@ -6,7 +6,7 @@ import {
 } from '../hooks/useCollections';
 import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
-  FU_OPEN_STAGES, FU_BOX_STAGES, FU_DONE, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
+  FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
@@ -108,11 +108,7 @@ export default function Followups() {
     let out = activeFollowups;
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
-    if (stageKey) {
-      out = out.filter((f) => (stageKey === FU_DONE
-        ? f.status === 'complete'
-        : f.status !== 'complete' && f.repStage === stageKey));
-    }
+    if (stageKey) out = out.filter((f) => f.repStage === stageKey);
     if (view === 'pending') out = out.filter((f) => f.status === 'open' && (!f.checkedToday || f.attention));
     if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
     const q = search.trim().toLowerCase();
@@ -242,7 +238,7 @@ export default function Followups() {
               {/* Stage-wise filter */}
               <div className="pill-row fu-stage-chips">
                 <button className={`chip ${!stageKey ? 'chip-active' : ''}`} onClick={() => setStageKey('')}>All stages</button>
-                {[...FU_OPEN_STAGES, fuStage(FU_DONE)].map((s) => (
+                {[...FU_OPEN_STAGES, fuStage('ready_npd'), fuStage('order_fulfilled')].map((s) => (
                   <button key={s.key} className={`chip ${stageKey === s.key ? 'chip-active' : ''}`}
                     style={stageKey === s.key ? { background: s.color, borderColor: s.color, color: '#fff' } : {}}
                     onClick={() => setStageKey(stageKey === s.key ? '' : s.key)}>{s.label}</button>
@@ -343,7 +339,7 @@ function MapGrid({ grid, byNum, onTile }) {
       <div className="fu-grid">
         {grid.range.map((n) => {
           const f = byNum[n];
-          const color = f ? (f.status === 'complete' ? STAGE_COLORS.ready_npd : fuStage(f.repStage).color) : STAGE_COLORS.not_opened;
+          const color = f ? fuStage(f.repStage).color : STAGE_COLORS.not_opened;
           return (
             <button key={n} type="button" className="fu-tile" style={{ background: color, color: f ? '#fff' : '#57534e' }} title={String(n)} onClick={() => onTile(n)}>
               {n}
@@ -353,8 +349,7 @@ function MapGrid({ grid, byNum, onTile }) {
       </div>
       <div className="fu-legend">
         <span className="fu-leg"><span className="fu-leg-dot" style={{ background: STAGE_COLORS.not_opened }} />Unopened</span>
-        {FU_OPEN_STAGES.map((s) => <span key={s.key} className="fu-leg"><span className="fu-leg-dot" style={{ background: s.color }} />{s.label}</span>)}
-        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: STAGE_COLORS.ready_npd }} />Done · NPD</span>
+        {[...FU_OPEN_STAGES, fuStage('ready_npd'), fuStage('order_fulfilled')].map((s) => <span key={s.key} className="fu-leg"><span className="fu-leg-dot" style={{ background: s.color }} />{s.label}</span>)}
       </div>
     </div>
   );

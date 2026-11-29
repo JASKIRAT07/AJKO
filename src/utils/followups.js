@@ -30,19 +30,24 @@ export const FU_STAGES = [
   { key: 'vendor_processed', label: 'Vendor processed', color: STAGE_COLORS.vendor_processed },
   { key: 'vendor_ready', label: 'Vendor ready', color: STAGE_COLORS.vendor_ready },
   { key: 'shop_ready', label: 'Shop ready', color: STAGE_COLORS.shop_ready },
-  { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd }, // green = complete
+  { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd },
+  { key: 'order_fulfilled', label: 'Order fulfilled', color: STAGE_COLORS.order_fulfilled }, // delivered
 ];
 export const FU_STAGE_KEYS = FU_STAGES.map((s) => s.key);
 export const FU_DONE = 'ready_npd';
-// The five "open" stage boxes shown in the header (Ready NPD is the done state).
-export const FU_OPEN_STAGES = FU_STAGES.filter((s) => s.key !== FU_DONE);
+// Terminal "done" stages — out of the active/open counts (delivered orders).
+export const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
+// Open stage boxes (everything that isn't a terminal/done state).
+export const FU_OPEN_STAGES = FU_STAGES.filter((s) => !FU_TERMINAL.includes(s.key));
+// Tracker-only stages that have no AJKO pipeline equivalent — once a human sets
+// one on an AJKO item, the AJKO sync must NOT revert it.
+export const FU_TRACKER_ONLY = ['order_fulfilled', 'pk_order', 'on_hold', 'customer_cancelled'];
 
-// Every possible stage shown as a count box at the top (item 3). The four extra
-// states are display-only for now (no item is auto-set to them yet).
+// Every possible stage shown as a count box at the top. The last three are
+// display-only for now (no item is set to them yet).
 export const FU_BOX_STAGES = [
   ...FU_STAGES,
   { key: 'pk_order', label: 'PK order', color: STAGE_COLORS.pk_order },
-  { key: 'order_fulfilled', label: 'Order fulfilled', color: STAGE_COLORS.order_fulfilled },
   { key: 'on_hold', label: 'On hold', color: STAGE_COLORS.on_hold },
   { key: 'customer_cancelled', label: 'Customer cancelled', color: STAGE_COLORS.customer_cancelled },
 ];
@@ -78,10 +83,11 @@ export function isToday(value) {
 }
 
 // ---- Derivations ---------------------------------------------------------
-// An order is complete only when EVERY item has reached Ready NPD.
+// An order is complete only when EVERY item is terminal (Ready NPD / Order
+// fulfilled). Those drop out of the active/open views.
 export function deriveStatus(items) {
   const list = items || [];
-  return list.length && list.every((it) => it.stage === FU_DONE) ? 'complete' : 'open';
+  return list.length && list.every((it) => FU_TERMINAL.includes(it.stage)) ? 'complete' : 'open';
 }
 
 function earliestDue(items) {
@@ -89,13 +95,17 @@ function earliestDue(items) {
   return ds.length ? Math.min(...ds) : null;
 }
 
-// Representative (least-advanced open) stage → drives the card's colored edge.
+// Representative stage → drives the card colour, strip and stage boxes. The
+// least-advanced OPEN stage; if the order is fully done, the least-advanced of
+// its terminal stages (so a delivered order reads "Order fulfilled" / NPD).
 export function repStageOf(items) {
-  const open = (items || []).filter((it) => it.stage !== FU_DONE);
-  if (!open.length) return FU_DONE;
-  return open.reduce((lo, it) => (
+  const list = items || [];
+  const open = list.filter((it) => !FU_TERMINAL.includes(it.stage));
+  const pool = open.length ? open : list;
+  if (!pool.length) return 'new_order';
+  return pool.reduce((lo, it) => (
     FU_STAGE_KEYS.indexOf(it.stage) < FU_STAGE_KEYS.indexOf(lo) ? it.stage : lo
-  ), open[0].stage);
+  ), pool[0].stage);
 }
 
 // True when a task's due date is today or already past (end-of-today cutoff).
@@ -280,24 +290,26 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
           const o = ordersById[it.orderId];
           if (o && !it.removed && !it.deleted) {
             // Item 2: mirror EVERY AJKO change into the tracker item — stage,
-            // item name, supplier/channel code, due date, AO number.
+            // item name, supplier/channel code, due date, AO number. EXCEPT a
+            // tracker-only stage (e.g. Order fulfilled) a human set — keep it.
             const mapped = mapOrderStage(o.stage);
+            const nextStage = FU_TRACKER_ONLY.includes(it.stage) ? it.stage : mapped;
             const nm = o.itemName || '—';
             const sc = supplierCodeOf(o.channelId);
             const due = ms(o.dueDate);
             const ao = o.appOrderNo || '';
-            if (it.stage !== mapped || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao) {
+            if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao) {
               changed = true;
-              if (it.stage !== mapped) { // only a stage move is worth a history line
+              if (it.stage !== nextStage) { // only a stage move is worth a history line
                 const last = (o.stageHistory || []).slice(-1)[0] || {};
                 histEntries.push({
                   by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
-                  action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(mapped).label}`,
-                  stageChange: `${it.letter} → ${fuStage(mapped).label}`, itemLetter: it.letter,
+                  action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(nextStage).label}`,
+                  stageChange: `${it.letter} → ${fuStage(nextStage).label}`, itemLetter: it.letter,
                   source: 'ajko-sync', timestamp: Date.now(),
                 });
               }
-              return { ...it, stage: mapped, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao };
+              return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao };
             }
           }
         }

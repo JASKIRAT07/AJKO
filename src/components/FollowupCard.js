@@ -175,7 +175,7 @@ function FollowupCard({ followup }) {
         </div>
         <div className="fu2-head-r">
           {followup.status === 'complete'
-            ? <span className="fu2-check done">Complete · Ready NPD</span>
+            ? <span className="fu2-check done">Complete · {stage.label}</span>
             : <span className={`fu2-check ${checked ? 'done' : 'pending'}`}>Today’s check · {checked ? 'Done' : 'Pending'}</span>}
           {di && (
             <div className="fu2-duebox">
