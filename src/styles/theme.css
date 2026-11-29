@@ -903,3 +903,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .stage-glow { animation: none; box-shadow: 0 8px 24px var(--stage-glow, transparent); }
 }
+
+/* Stage-name bar on the follow-up card (like the AJKO order card's status box) */
+.fu2-stagebar {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  margin: 9px 0; padding: 8px 0; border-radius: 10px;
+  font-weight: 800; font-size: 13.5px; cursor: pointer;
+}

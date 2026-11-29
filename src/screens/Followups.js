@@ -7,7 +7,7 @@ import {
 import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
   FU_OPEN_STAGES, FU_DONE, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
-  FU_CONFIG_ID, readConfig, setLatestJewelCam, planAutoOpen, autoOpenMissing,
+  FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
@@ -39,7 +39,6 @@ export default function Followups() {
 
   // The reserved config doc is NOT a real order.
   const rawFollowups = useMemo(() => rawFollowupsAll.filter((f) => f.id !== FU_CONFIG_ID), [rawFollowupsAll]);
-  const config = useMemo(() => readConfig(rawFollowupsAll), [rawFollowupsAll]);
 
   const supplierCodeOf = useMemo(() => {
     const map = {};
@@ -72,15 +71,7 @@ export default function Followups() {
   const [showNew, setShowNew] = useState(false);
   const [sort, setSort] = useState('latest');
   const [urgentOnly, setUrgentOnly] = useState(false);
-
-  const stageCounts = useMemo(() => {
-    const c = {};
-    followups.forEach((f) => {
-      if (f.status === 'complete') return;
-      c[f.repStage] = (c[f.repStage] || 0) + 1;
-    });
-    return c;
-  }, [followups]);
+  const [showRange, setShowRange] = useState(false);
 
   const openList = followups.filter((f) => f.status === 'open');
   const checkedToday = openList.filter((f) => f.checkedToday).length;
@@ -100,48 +91,31 @@ export default function Followups() {
       out = out.filter((f) => String(f.jewelCamNumber || '').toLowerCase().includes(q)
         || String(f.nickname || '').toLowerCase().includes(q));
     }
-    const rank = (f) => {
-      if (f.status === 'complete') return 3;
-      if (f.attention) return 0;
-      return f.checkedToday ? 2 : 1;
-    };
-    const dueAsc = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
+    // ONE correct numeric sequence, latest first, in EVERY view. Word-named
+    // entries (e.g. "Harpal") have no number → grouped at the very end, never
+    // above the latest numeric order. No status tiering (which previously hid
+    // high-numbered complete/checked orders below the open ones).
+    const isNum = (f) => !Number.isNaN(numOf(f.jewelCamNumber));
     const byNumberDesc = (a, b) => {
-      const an = numOf(a.jewelCamNumber); const bn = numOf(b.jewelCamNumber);
-      if (!Number.isNaN(an) && !Number.isNaN(bn)) return bn - an;
-      return String(b.jewelCamNumber).localeCompare(String(a.jewelCamNumber));
+      const aNum = isNum(a); const bNum = isNum(b);
+      if (aNum && bNum) return numOf(b.jewelCamNumber) - numOf(a.jewelCamNumber);
+      if (aNum !== bNum) return aNum ? -1 : 1; // numbers before words
+      return String(a.jewelCamNumber).localeCompare(String(b.jewelCamNumber));
+    };
+    const dueAsc = (a, b) => {
+      const aNum = isNum(a); const bNum = isNum(b);
+      if (aNum !== bNum) return aNum ? -1 : 1; // keep words at the end here too
+      const ad = a.dueMs == null ? Infinity : a.dueMs;
+      const bd = b.dueMs == null ? Infinity : b.dueMs;
+      return ad - bd || byNumberDesc(a, b);
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
-    return out.slice().sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+    return out.slice().sort(cmp);
   }, [followups, view, stageKey, search, sort, urgentOnly]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
-  // ---- Feature 1: latest Jewel Cam number + auto-open ----
-  const [latestInput, setLatestInput] = useState('');
-  const [savingLatest, setSavingLatest] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const plan = useMemo(() => planAutoOpen(followups, config.latestJewelCam), [followups, config.latestJewelCam]);
-
-  const saveLatest = async () => {
-    if (!latestInput.trim() || savingLatest) return;
-    setSavingLatest(true);
-    try { await setLatestJewelCam(latestInput, profile); setLatestInput(''); }
-    catch (e) { alert(e.message || 'Could not save.'); }
-    finally { setSavingLatest(false); }
-  };
-  const openMissing = async () => {
-    if (!plan.toOpen.length || opening) return;
-    if (!window.confirm(`Open ${plan.toOpen.length} new order${plan.toOpen.length > 1 ? 's' : ''} (New order, assigned ${defaultAssignee.name})?\n${plan.skipped} already exist and will be skipped.`)) return;
-    setOpening(true);
-    try {
-      const res = await autoOpenMissing(plan.toOpen, defaultAssignee);
-      alert(`Opened ${res.opened} order${res.opened === 1 ? '' : 's'}. Skipped ${res.skipped} already-existing.`);
-    } catch (e) { alert(`Could not open: ${e.message || e}`); }
-    finally { setOpening(false); }
-  };
-
-  // ---- Feature 3: order map grid ----
+  // ---- order map grid ----
   const byNum = useMemo(() => {
     const m = {};
     followups.forEach((f) => { const n = numOf(f.jewelCamNumber); if (Number.isFinite(n)) m[n] = f; });
@@ -149,13 +123,14 @@ export default function Followups() {
   }, [followups]);
   const grid = useMemo(() => {
     const nums = Object.keys(byNum).map(Number);
-    const max = config.latestJewelCam || (nums.length ? Math.max(...nums) : 0);
-    let min = nums.length ? Math.min(...nums) : max;
-    if (max - min + 1 > GRID_CAP) min = max - GRID_CAP + 1; // cap render count
+    const trueMax = nums.length ? Math.max(...nums) : 0;
+    const trueMin = nums.length ? Math.min(...nums) : 0;
+    let min = trueMin;
+    if (trueMax - min + 1 > GRID_CAP) min = trueMax - GRID_CAP + 1; // cap render count
     const range = [];
-    for (let n = max; n >= min && n > 0; n -= 1) range.push(n); // newest first
-    return { min, max, range, capped: (config.latestJewelCam || (nums.length ? Math.max(...nums) : 0)) - (nums.length ? Math.min(...nums) : 0) + 1 > GRID_CAP };
-  }, [byNum, config.latestJewelCam]);
+    for (let n = trueMax; n >= min && n > 0; n -= 1) range.push(n); // newest first
+    return { min, max: trueMax, range, capped: trueMax - trueMin + 1 > GRID_CAP };
+  }, [byNum]);
 
   const openTile = async (n) => {
     const f = byNum[n];
@@ -175,20 +150,6 @@ export default function Followups() {
       </div>
 
       <div className="screen screen-pad-bottom">
-        {/* Five stage-count boxes */}
-        <div className="fu-stat-row">
-          {FU_OPEN_STAGES.map((s) => {
-            const active = stageKey === s.key && mode === 'list';
-            return (
-              <button key={s.key} type="button" className={`fu-stat ${active ? 'on' : ''}`}
-                style={{ '--c': s.color }} onClick={() => { setMode('list'); setStageKey(active ? '' : s.key); }}>
-                <span className="fu-stat-n">{stageCounts[s.key] || 0}</span>
-                <span className="fu-stat-l">{s.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Checked today X of Y */}
         <div className="fu-progress-wrap">
           <div className="fu-progress-head">
@@ -198,27 +159,11 @@ export default function Followups() {
           <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${openList.length ? (checkedToday / openList.length) * 100 : 0}%` }} /></div>
         </div>
 
-        {/* Feature 1 — latest Jewel Cam number (admin), updated morning & evening */}
+        {/* Open a RANGE of orders (admin) */}
         {isAdmin && (
-          <div className="card card-tight" style={{ marginTop: 12 }}>
-            <div className="fu-filter-label">Latest Jewel Cam number</div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-              <input className="input" inputMode="numeric" autoComplete="off" style={{ flex: 1 }}
-                value={latestInput} onChange={(e) => setLatestInput(e.target.value)}
-                placeholder={config.latestJewelCam ? `current: ${config.latestJewelCam}` : 'e.g. 1900'} />
-              <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={savingLatest} onClick={saveLatest}>{savingLatest ? '…' : 'Set'}</button>
-            </div>
-            {config.latestJewelCam != null && (
-              <div className="faint" style={{ fontSize: 12.5, marginTop: 8 }}>
-                Up to <b>{config.latestJewelCam}</b> · {plan.toOpen.length} to open · {plan.skipped} already exist
-              </div>
-            )}
-            {plan.toOpen.length > 0 && (
-              <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} disabled={opening} onClick={openMissing}>
-                {opening ? 'Opening…' : `Open ${plan.toOpen.length} missing order${plan.toOpen.length > 1 ? 's' : ''}`}
-              </button>
-            )}
-          </div>
+          <button className="btn btn-ghost btn-block" style={{ marginTop: 10 }} onClick={() => setShowRange(true)}>
+            <IcPlus size={16} /> Open a range of orders
+          </button>
         )}
 
         {mode === 'map' ? (
@@ -278,14 +223,58 @@ export default function Followups() {
       </div>
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
+      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} onClose={() => setShowRange(false)} />}
       <BottomNav />
+    </div>
+  );
+}
+
+function RangePopup({ followups, assignee, onClose }) {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const plan = useMemo(() => (from && to ? planRange(followups, from, to) : { toOpen: [], skipped: 0 }), [followups, from, to]);
+
+  const open = async () => {
+    if (plan.error) { alert(plan.error); return; }
+    if (!plan.toOpen.length) { alert('Nothing to open in that range — all already exist.'); return; }
+    if (!window.confirm(`Open ${plan.toOpen.length} new order${plan.toOpen.length > 1 ? 's' : ''} (${plan.lo}–${plan.hi}, New order, assigned ${assignee.name})?\n${plan.skipped} already exist and will be skipped.`)) return;
+    setBusy(true);
+    try {
+      const res = await autoOpenMissing(plan.toOpen, assignee);
+      alert(`Opened ${res.opened} order${res.opened === 1 ? '' : 's'}. Skipped ${res.skipped} already-existing.`);
+      onClose();
+    } catch (e) { alert(`Could not open: ${e.message || e}`); setBusy(false); }
+  };
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>Open a range of orders</h3>
+        <p className="faint" style={{ marginTop: -4, fontSize: 12.5 }}>Opens “New order” placeholders for numbers in the range that don’t already exist. Existing ones (manual, AJKO, or already opened) are skipped — never duplicated.</p>
+        <div className="row-2">
+          <div className="field"><label>From <span className="req">*</span></label>
+            <input className="input" inputMode="numeric" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="e.g. 3570" /></div>
+          <div className="field"><label>To <span className="req">*</span></label>
+            <input className="input" inputMode="numeric" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} placeholder="e.g. 3580" /></div>
+        </div>
+        {from && to && (plan.error
+          ? <div style={{ color: 'var(--red)', fontSize: 12.5, fontWeight: 600 }}>{plan.error}</div>
+          : <div className="faint" style={{ fontSize: 12.5 }}><b>{plan.toOpen.length}</b> to open · {plan.skipped} already exist</div>)}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || !from || !to || !!plan.error || !plan.toOpen.length} onClick={open}>
+            {busy ? 'Opening…' : `Open ${plan.toOpen.length || 0} order${plan.toOpen.length === 1 ? '' : 's'}`}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 function MapGrid({ grid, byNum, onTile }) {
   if (!grid.range.length) {
-    return <div className="empty"><div className="big">🗺️</div>Set a latest Jewel Cam number to see the order map.</div>;
+    return <div className="empty"><div className="big">🗺️</div>Open some orders to see the map.</div>;
   }
   return (
     <div style={{ marginTop: 14 }}>

@@ -42,7 +42,7 @@ export function fuStage(key) {
 }
 
 // Where a non-AJKO order was processed.
-export const FU_CHANNELS = ['WhatsApp', 'Direct', 'Other'];
+export const FU_CHANNELS = ['WhatsApp', 'Direct', 'Owner', 'Other'];
 // The only actions that can be logged.
 export const FU_ACTIONS = ['Called', 'Messaged', 'Asked Jaskirat', 'Asked Gurlal Singh', 'Visited'];
 
@@ -244,14 +244,25 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
       const base = existing.items || [];
       const have = new Set(base.filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
       let changed = false;
+      const histEntries = []; // record karigar-driven stage moves (item 8)
       // (a) Keep each AJKO item's stage in sync with its order's REAL (mapped)
-      //     stage — UNLESS a human has manually overridden it (stageManual).
+      //     stage. A change here means the karigar moved it in the pipeline — log it.
       let items = base.map((it) => {
         if (it.source === 'ajko' && it.orderId) {
           const o = ordersById[it.orderId];
           if (o) {
             const mapped = mapOrderStage(o.stage);
-            if (it.stage !== mapped) { changed = true; return { ...it, stage: mapped }; }
+            if (it.stage !== mapped) {
+              changed = true;
+              const last = (o.stageHistory || []).slice(-1)[0] || {};
+              histEntries.push({
+                by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
+                action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(mapped).label}`,
+                stageChange: `${it.letter} → ${fuStage(mapped).label}`, itemLetter: it.letter,
+                source: 'ajko-sync', timestamp: Date.now(),
+              });
+              return { ...it, stage: mapped };
+            }
           }
         }
         return it;
@@ -284,12 +295,14 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         willMark.push(o.id);
       }
       if (changed) {
-        ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), {
+        const update = {
           items,
           dueDate: earliestDue(items),
           status: deriveStatus(items),
           updatedAt: serverTimestamp(),
-        }));
+        };
+        if (histEntries.length) update.history = [...(existing.history || []), ...histEntries];
+        ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), update));
       }
     }
   }
@@ -386,7 +399,7 @@ export async function addManualItem({
 // Appends a history entry, optionally updates one item's stage, and refreshes
 // lastCheckedDate (order-level + every item). Read-modify-write for safety.
 export async function logAction(followupId, {
-  action, result, itemLetter, newStage, task,
+  action, result, itemLetter, newStage, task, itemPatch,
 }, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
   const snap = await getDoc(ref);
@@ -405,6 +418,13 @@ export async function logAction(followupId, {
       patch.stage = newStage;
       stageChange = `${it.letter} → ${fuStage(newStage).label}`;
       if (it.source === 'ajko' && it.orderId) orderSync = { orderId: it.orderId, stage: newStage };
+    }
+    // Details supplied when moving a New-order item into a processed stage
+    // (due date, where processed, supplier code) — fills the item.
+    if (itemPatch) {
+      if (typeof itemPatch.dueDate === 'number') patch.dueDate = itemPatch.dueDate;
+      if (itemPatch.channel) patch.channel = itemPatch.channel;
+      if (itemPatch.supplierCode) patch.supplierCode = itemPatch.supplierCode;
     }
     return patch;
   });
@@ -449,6 +469,7 @@ export async function logAction(followupId, {
     items,
     history: [...(data.history || []), entry],
     tasks,
+    dueDate: earliestDue(items),
     lastCheckedDate: now,
     status: deriveStatus(items),
     updatedAt: serverTimestamp(),
@@ -594,6 +615,21 @@ export function planAutoOpen(followups, latestN) {
     if (existing.has(n)) skipped += 1; else toOpen.push(n);
   }
   return { toOpen, skipped, start, N };
+}
+
+// Range opening (item 2): which numbers in [from..to] have no follow-up yet,
+// and how many already exist (skipped). Capped to avoid opening huge spans.
+export function planRange(followups, from, to) {
+  const a = numOf(from); const b = numOf(to);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return { toOpen: [], skipped: 0, error: 'Enter valid FROM and TO numbers.' };
+  const lo = Math.min(a, b); const hi = Math.max(a, b);
+  if (hi - lo + 1 > 2000) return { toOpen: [], skipped: 0, error: 'Range too large (max 2000). Open in smaller batches.' };
+  const existing = new Set((followups || [])
+    .filter((f) => f.id !== FU_CONFIG_ID)
+    .map((f) => numOf(f.jewelCamNumber)).filter((n) => Number.isFinite(n)));
+  const toOpen = []; let skipped = 0;
+  for (let n = lo; n <= hi; n += 1) { if (existing.has(n)) skipped += 1; else toOpen.push(n); }
+  return { toOpen, skipped, lo, hi };
 }
 
 // Create a "New order" placeholder for each missing number. NO-OVERLAP: a fresh

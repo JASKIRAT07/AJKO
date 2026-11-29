@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
-  fuStage, FU_ACTIONS, FU_STAGES, logAction, jewelCamId,
+  fuStage, FU_ACTIONS, FU_STAGES, FU_CHANNELS, logAction, jewelCamId,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
 
@@ -28,9 +28,19 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [busy, setBusy] = useState(false);
+  // Moving a New-order item INTO a processed stage makes due date, where
+  // processed and supplier code compulsory (item 6).
+  const [procDue, setProcDue] = useState('');
+  const [procChannel, setProcChannel] = useState('WhatsApp');
+  const [procSupplier, setProcSupplier] = useState('');
+  const movingToProcessed = !!item && item.stage === 'new_order' && !!newStage && newStage !== 'new_order';
 
   const save = async () => {
     if (!action || busy || !item) return;
+    if (movingToProcessed && (!procDue || !procChannel.trim() || !procSupplier.trim())) {
+      alert('Moving into a processed stage needs a due date, where processed, and supplier code.');
+      return;
+    }
     setBusy(true);
     try {
       await logAction(followup.id, {
@@ -39,6 +49,9 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
         itemLetter: item.letter,
         newStage,
         task: taskNote.trim() ? { note: taskNote.trim(), dueDate: taskDue } : null,
+        itemPatch: movingToProcessed
+          ? { dueDate: new Date(procDue).getTime(), channel: procChannel, supplierCode: procSupplier.trim() }
+          : null,
       }, actor);
       onClose();
     } catch (e) {
@@ -73,6 +86,22 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
           </select>
         </div>
 
+        {movingToProcessed && (
+          <div className="card card-tight" style={{ marginBottom: 12, background: 'var(--primary-soft)' }}>
+            <div className="fu-filter-label" style={{ marginBottom: 8 }}>Processing details (required)</div>
+            <div className="field"><label>Due date <span className="req">*</span></label>
+              <input className="input" autoComplete="off" type="date" value={procDue} onChange={(e) => setProcDue(e.target.value)} /></div>
+            <div className="row-2">
+              <div className="field"><label>Where processed <span className="req">*</span></label>
+                <select className="select" value={procChannel} onChange={(e) => setProcChannel(e.target.value)}>
+                  {FU_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select></div>
+              <div className="field"><label>Supplier code <span className="req">*</span></label>
+                <input className="input" autoComplete="off" value={procSupplier} onChange={(e) => setProcSupplier(e.target.value)} placeholder="e.g. THG" /></div>
+            </div>
+          </div>
+        )}
+
         <div className="field">
           <label>Create follow-up task (optional)</label>
           <input className="input" autoComplete="off" value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder="e.g. Karigar to send murki designs" />
@@ -101,11 +130,15 @@ function FollowupCard({ followup, actor }) {
   const [acting, setActing] = useState(null);
   const items = followup.items || [];
   const multi = items.length > 1;
-  const stageColor = fuStage(followup.repStage).color;
+  const stage = fuStage(followup.repStage);
+  const stageColor = stage.color;
   const checked = followup.checkedToday;
   const itemName = multi ? `${items.length} items` : (items[0]?.name || '');
-  const aos = [...new Set(items.map((it) => it.appOrderNo).filter(Boolean))].join(', ');
-  const suppliers = [...new Set(items.map((it) => it.supplierCode).filter(Boolean))].join(', ');
+  // Source line: AJKO → "AO-xxx · supplier"; non-AJKO → "channel · supplier/code".
+  const srcParts = items.map((it) => (it.source === 'ajko'
+    ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
+    : [it.channel, it.supplierCode].filter(Boolean).join(' · '))).filter(Boolean);
+  const sourceLine = [...new Set(srcParts)].join('   ·   ');
   const dueTxt = typeof followup.dueMs === 'number' ? formatDate(followup.dueMs) : '';
   const openTasks = followup.openTasks || [];
 
@@ -132,11 +165,13 @@ function FollowupCard({ followup, actor }) {
         </div>
       </div>
 
-      <div className="fu2-strip" style={{ background: stageColor }} onClick={go} />
+      {/* Stage NAME on the strip, like the AJKO order cards */}
+      <div className="fu2-stagebar" style={{ background: `${stageColor}1a`, color: stageColor }} onClick={go}>
+        <span className="dot" style={{ background: stageColor }} /> {stage.label}
+      </div>
 
       <div className="fu2-sub" onClick={go}>
-        <span className="fu2-ao">{aos || '—'}</span>
-        {suppliers && <span className="fu2-supplier">{suppliers}</span>}
+        <span className="fu2-ao">{sourceLine || '—'}</span>
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
       </div>
 

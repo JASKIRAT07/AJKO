@@ -83,39 +83,7 @@ export default function FollowupDetail() {
       </div>
 
       <div className="screen screen-pad-bottom">
-        {/* Assignee — always shown, with a working reassign control */}
-        <div className="card card-tight" style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="fu-assignee" style={{ width: 34, height: 34, fontSize: 13 }}>{initials(f.assignee || '?')}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="fu-filter-label" style={{ marginBottom: 2 }}>Assigned to</div>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>{f.assignee || 'Unassigned'}</div>
-            </div>
-          </div>
-          <select className="select" style={{ marginTop: 10 }} value={curAssigneeId} onChange={onAssign}>
-            <option value="">Unassigned</option>
-            {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}{u.code ? ` · ${u.code}` : ''}</option>)}
-          </select>
-        </div>
-
-        {/* Nickname + Urgent */}
-        <div className="card card-tight" style={{ marginBottom: 12 }}>
-          <label style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontWeight: 700 }}>Nickname</label>
-          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-            <input className="input" style={{ flex: 1 }} autoComplete="off" value={nick}
-              onChange={(e) => setNick(e.target.value)} placeholder="e.g. Sharma ji wedding" />
-            {nick !== (f.nickname || '') && (
-              <button className="btn btn-primary" style={{ flex: '0 0 auto' }}
-                onClick={() => setFollowupNickname(fid, nick).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save</button>
-            )}
-          </div>
-          <button type="button" className={`fu-urgent-toggle ${f.urgent ? 'on' : ''}`} style={{ marginTop: 10 }}
-            onClick={() => setFollowupUrgent(fid, !f.urgent).catch(() => {})}>
-            ★ {f.urgent ? 'Urgent / Important' : 'Mark Urgent / Important'}
-          </button>
-        </div>
-
-        {/* Items — each has its OWN Take action button */}
+        {/* Items at the TOP — each has its own Take action button */}
         <div className="section-title">Items</div>
         {f.items.map((it) => (
           <div key={it.letter} className="card card-tight" style={{ marginBottom: 8 }}>
@@ -125,7 +93,7 @@ export default function FollowupDetail() {
               <FuChip stageKey={it.stage} small />
             </div>
             <div className="fu-meta" style={{ marginTop: 6 }}>
-              <span className="chip spec-chip">{it.channel}{it.source === 'ajko' ? '' : ' · manual'}</span>
+              <span className="chip spec-chip">{it.source === 'ajko' ? 'AJKO' : `${it.channel || '—'} · manual`}</span>
               {it.appOrderNo && <span>{it.appOrderNo}</span>}
               {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
               {it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>}
@@ -133,6 +101,11 @@ export default function FollowupDetail() {
             <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
               Take action · item {it.letter}
             </button>
+            {it.source === 'ajko' && it.orderId && (
+              <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => nav(`/order/${it.orderId}`)}>
+                View AJKO order {it.appOrderNo || ''} →
+              </button>
+            )}
           </div>
         ))}
 
@@ -186,7 +159,7 @@ export default function FollowupDetail() {
                 </div>
                 {h.result && <div className="fu-event-result">{h.result}</div>}
                 <div className="fu-meta" style={{ marginTop: 4 }}>
-                  <span>by {h.by || '—'}</span>
+                  <span>by {h.byName || h.by || '—'}</span>
                   {h.itemLetter && <span className="chip spec-chip">item {h.itemLetter}</span>}
                   {h.stageChange && <span className="chip spec-chip">{h.stageChange}</span>}
                 </div>
@@ -194,6 +167,36 @@ export default function FollowupDetail() {
             ))}
           </div>
         )}
+
+        {/* Nickname — kept visible, near the bottom */}
+        <div className="section-title">Nickname</div>
+        <div className="card card-tight" style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input className="input" style={{ flex: 1 }} autoComplete="off" value={nick}
+              onChange={(e) => setNick(e.target.value)} placeholder="e.g. Sharma ji wedding" />
+            {nick !== (f.nickname || '') && (
+              <button className="btn btn-primary" style={{ flex: '0 0 auto' }}
+                onClick={() => setFollowupNickname(fid, nick).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save</button>
+            )}
+          </div>
+          <button type="button" className={`fu-urgent-toggle ${f.urgent ? 'on' : ''}`} style={{ marginTop: 10 }}
+            onClick={() => setFollowupUrgent(fid, !f.urgent).catch(() => {})}>
+            ★ {f.urgent ? 'Urgent / Important' : 'Mark Urgent / Important'}
+          </button>
+        </div>
+
+        {/* Assigned to — at the BOTTOM */}
+        <div className="section-title">Assigned to</div>
+        <div className="card card-tight">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="fu-assignee" style={{ width: 34, height: 34, fontSize: 13 }}>{initials(f.assignee || '?')}</span>
+            <div style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 15 }}>{f.assignee || 'Unassigned'}</div>
+          </div>
+          <select className="select" style={{ marginTop: 10 }} value={curAssigneeId} onChange={onAssign}>
+            <option value="">Unassigned</option>
+            {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}{u.code ? ` · ${u.code}` : ''}</option>)}
+          </select>
+        </div>
       </div>
 
       {acting && <ActionModal followup={f} itemLetter={acting} actor={profile} onClose={() => setActing(null)} />}
