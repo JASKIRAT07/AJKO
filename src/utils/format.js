@@ -29,43 +29,44 @@ export function matchesStageFilter(stage, key) {
   return stage === key;
 }
 
-// Allowed stage moves per current stage, scoped by role.
-// Admin + the assigned vendor channel move orders forward/back. Team members can
-// ONLY send a Ready / Handed-over order back for rework — no other stage action.
+// Allowed stage moves per current stage, scoped by role. TEAM + ADMIN have full
+// freedom to move any stage, any direction. VENDORS are limited: only up to
+// Vendor ready and the move-backs — never Shop ready or beyond. Every move is
+// recorded in the order's stageHistory (who/when/what).
 export const STAGE_TRANSITIONS = {
   new: [
-    { to: 'inprogress', label: 'Start work', kind: 'primary', roles: ['vendor', 'admin'] },
+    { to: 'inprogress', label: 'Start work', kind: 'primary', roles: ['vendor', 'team', 'admin'] },
   ],
   // Edited orders progress forward exactly like New.
   newedited: [
-    { to: 'inprogress', label: 'Start work', kind: 'primary', roles: ['vendor', 'admin'] },
+    { to: 'inprogress', label: 'Start work', kind: 'primary', roles: ['vendor', 'team', 'admin'] },
   ],
   inprogress: [
-    { to: 'ready', label: 'Mark ready', kind: 'primary', roles: ['vendor', 'admin'] },
-    { to: 'new', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
+    { to: 'ready', label: 'Mark ready', kind: 'primary', roles: ['vendor', 'team', 'admin'] },
+    { to: 'new', label: 'Move back', kind: 'ghost', roles: ['vendor', 'team', 'admin'] },
   ],
   ready: [
     // Shop ready = team/admin only (they physically receive the item). NOT vendor.
     { to: 'handedover', label: 'Hand over', kind: 'primary', roles: ['team', 'admin'] },
     { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
-    { to: 'inprogress', label: 'Move back', kind: 'ghost', roles: ['vendor', 'admin'] },
+    { to: 'inprogress', label: 'Move back', kind: 'ghost', roles: ['vendor', 'team', 'admin'] },
   ],
   rework: [
-    { to: 'inprogress', label: 'Resume work', kind: 'primary', roles: ['vendor', 'admin'] },
+    { to: 'inprogress', label: 'Resume work', kind: 'primary', roles: ['vendor', 'team', 'admin'] },
   ],
   handedover: [
-    { to: 'ready_npd', label: 'Mark Ready NPD', kind: 'primary', roles: ['admin', 'team'] },
+    { to: 'ready_npd', label: 'Mark Ready NPD', kind: 'primary', roles: ['team', 'admin'] },
     { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
     { to: 'ready', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
-  // Final stages — shop-side, so admin/team only (vendor isn't involved once the
+  // Final stages — shop-side, so team/admin only (vendor isn't involved once the
   // goods are with the shop).
   ready_npd: [
-    { to: 'order_fulfilled', label: 'Mark fulfilled', kind: 'primary', roles: ['admin', 'team'] },
-    { to: 'handedover', label: 'Move back', kind: 'ghost', roles: ['admin', 'team'] },
+    { to: 'order_fulfilled', label: 'Mark fulfilled', kind: 'primary', roles: ['team', 'admin'] },
+    { to: 'handedover', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
   order_fulfilled: [
-    { to: 'ready_npd', label: 'Move back', kind: 'ghost', roles: ['admin', 'team'] },
+    { to: 'ready_npd', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
 };
 
