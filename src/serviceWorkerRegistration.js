@@ -5,12 +5,29 @@ import { app, db, VAPID_KEY } from './firebase';
 
 export function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+
+  // AUTO-UPDATE: when a new build's service worker takes control (our SW calls
+  // skipWaiting + clients.claim, so this happens as soon as a new deploy is
+  // fetched), reload the page ONCE so the running app swaps to the fresh code.
+  // This is what removes the need to fully force-close the app after a deploy.
+  // The `refreshing` guard prevents any reload loop.
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', async () => {
     try {
       // ONE worker for scope "/" — it handles BOTH app-shell caching and FCM
       // background push. Two workers at the same scope clobber each other and
       // break push.
-      await navigator.serviceWorker.register('/service-worker.js');
+      const reg = await navigator.serviceWorker.register('/service-worker.js');
+      // Check for a newer build right away, and every minute while open, so an
+      // app left running in the background still updates itself.
+      reg.update().catch(() => {});
+      setInterval(() => reg.update().catch(() => {}), 60 * 1000);
     } catch (e) {
       // service worker registration is best-effort
       console.warn('SW registration failed', e);

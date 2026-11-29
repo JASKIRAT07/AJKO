@@ -45,7 +45,7 @@ self.addEventListener('notificationclick', (event) => {
      this is never stale).
    - index.html / navigations: network-first → new deploys are picked up at once.
    - Firestore / Auth / FCM / signed (expiring) URLs: never cached.            */
-const CACHE = 'ajko-v4';
+const CACHE = 'ajko-v5';
 const IMG_CACHE = 'ajko-img-v2';
 const KEEP = [CACHE, IMG_CACHE];
 
