@@ -938,3 +938,8 @@ body {
 .fu2-itemlines { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .fu2-itemline { font-size: 14px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .fu2-itemtag { font-size: 11.5px; font-weight: 800; color: var(--ink-soft); flex: 0 0 auto; }
+
+/* Tracker filter bar: sort (left) + urgency (right) on one row */
+.fu-filter-row2 { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+/* Small "Range" button in the tracker top bar, left of the List/Map toggle */
+.fu-range-btn { flex: 0 0 auto; padding: 7px 10px; font-size: 12.5px; gap: 4px; }
