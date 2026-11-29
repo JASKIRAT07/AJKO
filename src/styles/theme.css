@@ -967,3 +967,6 @@ body {
 .fu2-sub { flex-wrap: nowrap; }
 .fu2-sub .fu2-ao { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fu2-open { margin-left: auto; padding: 5px 12px; font-size: 12.5px; }
+
+/* Item name(s) in black, just below the order number (a size smaller) */
+.fu2-itemname { font-size: 16px; font-weight: 700; color: var(--ink); margin-top: 1px; line-height: 1.2; }

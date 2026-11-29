@@ -152,9 +152,10 @@ function FollowupCard({ followup }) {
       ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
       : [it.channel, it.supplierCode].filter(Boolean).join(' · ')) || '—',
   }));
-  // Single-item cards lead with the item NAME, then its source, on one line.
-  const singleSrc = itemLines[0] ? itemLines[0].text : '';
-  const singleLine = [items[0]?.name, singleSrc && singleSrc !== '—' ? singleSrc : ''].filter(Boolean).join(' · ') || '—';
+  // Item name(s) — shown in black just below the order number.
+  const itemNamesLine = items.map((it) => it.name).filter(Boolean).join(', ') || '—';
+  // AO/SP (AJKO app details) shown below the stage strip, item-wise.
+  const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
   const di = dueInfo(followup.dueMs);
   const openTasks = followup.openTasks || [];
 
@@ -167,9 +168,9 @@ function FollowupCard({ followup }) {
           <div className="fu2-jk">
             <span className="fu2-jk-label">Jewelkam order ·</span>
             <span className="fu2-num">{followup.jewelCamNumber}</span>
-            {multi && <span className="fu2-item">{items.length} items</span>}
             {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           </div>
+          <div className="fu2-itemname">{itemNamesLine}</div>
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
         </div>
         <div className="fu2-head-r">
@@ -199,7 +200,7 @@ function FollowupCard({ followup }) {
             ))}
           </div>
         ) : (
-          <span className="fu2-ao">{singleLine}</span>
+          <span className="fu2-ao">{singleAoSp}</span>
         )}
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
         <button className="btn fu2-open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
