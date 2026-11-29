@@ -11,7 +11,6 @@ const FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'new', label: 'Team processed' },
   { key: 'inprogress', label: 'Vendor processed' },
-  { key: 'rework', label: 'Rework' },
   { key: 'ready', label: 'Vendor ready' },
   { key: 'handedover', label: 'Shop ready' },
   { key: 'ready_npd', label: 'Ready NPD' },

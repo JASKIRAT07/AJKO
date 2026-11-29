@@ -14,9 +14,6 @@ export const STAGE_COLORS = {
   on_hold: '#6B7280', // reserved
   customer_cancelled: '#B1382F', // reserved
   not_opened: '#D9D9D9', // grid: unopened / no colour
-  // Internal order-pipeline-only stage (not part of the universal customer
-  // palette above); centralised here so no colour is hardcoded per screen.
-  rework: '#E07B1A',
 };
 
 // Build the CSS custom properties that drive the shared ".stage-glow" card

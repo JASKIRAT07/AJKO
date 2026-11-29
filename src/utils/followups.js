@@ -134,9 +134,12 @@ export function decorateFollowup(f) {
     status,
     repStage: repStageOf(activeItems),
     dueMs: earliestDue(activeItems),
-    // "Checked today" = a TAKE ACTION was logged today (via the button). Stage
-    // changes from the AJKO order / a karigar go to history but DON'T count.
-    checkedToday: (f.history || []).some((h) => h.source === 'action' && isToday(h.timestamp)),
+    // "Checked today" = a TAKE ACTION was logged today (via the button). It's
+    // derived from the PERSISTED history, so it survives app restarts. Counts
+    // new tagged actions AND legacy take-actions (no source); AJKO/karigar stage
+    // syncs and deletes (which carry a source) never count.
+    checkedToday: (f.history || []).some((h) => isToday(h.timestamp)
+      && (h.source === 'action' || (!h.source && h.action))),
     tasks,
     openTasks,
     attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
@@ -152,7 +155,6 @@ const AJKO_TO_FU = {
   new: 'team_processed',
   newedited: 'team_processed',
   inprogress: 'vendor_processed',
-  rework: 'vendor_processed',
   ready: 'vendor_ready',
   handedover: 'shop_ready',
   ready_npd: 'ready_npd',
@@ -186,14 +188,9 @@ export async function pushStageToOrder(orderId, fuStageKey, actor) {
   if (!snap.exists()) return;
   const fromStage = snap.data().stage;
   if (fromStage === toStage) return; // already there — nothing to do
-  let direction;
-  if (toStage === 'rework') direction = 'rework';
-  else if (fromStage === 'rework') direction = 'forward';
-  else {
-    const fi = STAGE_ORDER.indexOf(fromStage);
-    const ti = STAGE_ORDER.indexOf(toStage);
-    direction = ti < fi ? 'back' : 'forward';
-  }
+  const fi = STAGE_ORDER.indexOf(fromStage);
+  const ti = STAGE_ORDER.indexOf(toStage);
+  const direction = ti < fi ? 'back' : 'forward';
   await updateDoc(oref, {
     stage: toStage,
     stageHistory: arrayUnion({

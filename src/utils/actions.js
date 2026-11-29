@@ -13,14 +13,9 @@ export async function setStage(order, toStage, actor) {
   const fromStage = order.stage;
   if (!toStage || toStage === fromStage) return;
 
-  let direction;
-  if (toStage === 'rework') direction = 'rework';
-  else if (fromStage === 'rework') direction = 'forward'; // resuming work
-  else {
-    const fi = STAGE_ORDER.indexOf(fromStage);
-    const ti = STAGE_ORDER.indexOf(toStage);
-    direction = ti < fi ? 'back' : 'forward';
-  }
+  const fi = STAGE_ORDER.indexOf(fromStage);
+  const ti = STAGE_ORDER.indexOf(toStage);
+  const direction = ti < fi ? 'back' : 'forward';
 
   const entry = {
     stage: toStage,

@@ -11,12 +11,11 @@ export const STAGES = {
   inprogress: { key: 'inprogress', label: 'Vendor processed', color: STAGE_COLORS.vendor_processed, glow: 'glow-blue' },
   ready: { key: 'ready', label: 'Vendor ready', color: STAGE_COLORS.vendor_ready, glow: 'glow-green' },
   handedover: { key: 'handedover', label: 'Shop ready', color: STAGE_COLORS.shop_ready, glow: 'glow-teal' },
-  rework: { key: 'rework', label: 'Rework', color: STAGE_COLORS.rework, glow: 'glow-amber' },
   ready_npd: { key: 'ready_npd', label: 'Ready NPD', color: STAGE_COLORS.ready_npd, glow: 'glow-green' },
   order_fulfilled: { key: 'order_fulfilled', label: 'Order fulfilled', color: STAGE_COLORS.order_fulfilled, glow: 'glow-green' },
 };
 
-// Linear pipeline (rework + newedited are off-path, handled separately).
+// Linear pipeline (newedited is off-path, handled separately).
 // Vendors only ever see/act up to handedover (Shop ready); the rest is team/admin.
 export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover', 'ready_npd', 'order_fulfilled'];
 // How far a vendor's pipeline/actions go (Shop ready). Team/admin see all.
@@ -48,15 +47,10 @@ export const STAGE_TRANSITIONS = {
   ready: [
     // Shop ready = team/admin only (they physically receive the item). NOT vendor.
     { to: 'handedover', label: 'Hand over', kind: 'primary', roles: ['team', 'admin'] },
-    { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
     { to: 'inprogress', label: 'Move back', kind: 'ghost', roles: ['vendor', 'team', 'admin'] },
-  ],
-  rework: [
-    { to: 'inprogress', label: 'Resume work', kind: 'primary', roles: ['vendor', 'team', 'admin'] },
   ],
   handedover: [
     { to: 'ready_npd', label: 'Mark Ready NPD', kind: 'primary', roles: ['team', 'admin'] },
-    { to: 'rework', label: 'Send for rework', kind: 'danger', roles: ['team', 'admin'] },
     { to: 'ready', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
   // Final stages — shop-side, so team/admin only (vendor isn't involved once the

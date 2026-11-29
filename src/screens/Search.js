@@ -52,7 +52,7 @@ export default function Search() {
 
         <div className="section-title">Filters</div>
         <div className="stack" style={{ gap: 10 }}>
-          <ChipGroup label="Stage" value={stage} onChange={setStage} options={[['new', 'Team processed'], ['inprogress', 'Vendor processed'], ['rework', 'Rework'], ['ready', 'Vendor ready'], ['handedover', 'Shop ready'], ['ready_npd', 'Ready NPD'], ['order_fulfilled', 'Order fulfilled']]} />
+          <ChipGroup label="Stage" value={stage} onChange={setStage} options={[['new', 'Team processed'], ['inprogress', 'Vendor processed'], ['ready', 'Vendor ready'], ['handedover', 'Shop ready'], ['ready_npd', 'Ready NPD'], ['order_fulfilled', 'Order fulfilled']]} />
           <ChipGroup label="Purity" value={purity} onChange={setPurity} options={PURITY_OPTIONS.map((p) => [p, p])} />
           <ChipGroup label="Sample taken" value={sample} onChange={setSample} options={[['yes', 'Yes'], ['no', 'No']]} />
           <ChipGroup label="Channel" value={channel} onChange={setChannel} options={channels.map((c) => [c.id, c.code])} />
