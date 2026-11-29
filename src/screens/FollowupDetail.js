@@ -4,8 +4,11 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useUsersOnce } from '../hooks/useCollections';
-import { formatDateTime, initials } from '../utils/format';
-import { decorateFollowup, setFollowupAssignee } from '../utils/followups';
+import { formatDateTime, formatDate, initials } from '../utils/format';
+import {
+  decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
+  toggleTask, taskDueSoon,
+} from '../utils/followups';
 import { FuChip, LogActionModal } from '../components/FollowupCard';
 import { IcBack } from '../components/Icons';
 
@@ -19,6 +22,7 @@ export default function FollowupDetail() {
   const [raw, setRaw] = useState(null);
   const [loading, setLoading] = useState(true);
   const [logging, setLogging] = useState(false);
+  const [nick, setNick] = useState('');
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'orderFollowups', fid), (snap) => {
@@ -29,8 +33,13 @@ export default function FollowupDetail() {
   }, [fid]);
 
   const f = useMemo(() => (raw ? decorateFollowup(raw) : null), [raw]);
+  const storedNick = (f && f.nickname) || '';
+  // Keep the nickname input in sync with the stored value (incl. after a save).
+  useEffect(() => { setNick(storedNick); }, [storedNick]);
   const assignable = users.filter((u) => u.role === 'team' || u.role === 'admin');
   const history = useMemo(() => [...((f && f.history) || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)), [f]);
+  const openTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => !t.done), [f]);
+  const doneTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => t.done), [f]);
 
   const onAssign = async (e) => {
     const u = assignable.find((x) => x.id === e.target.value);
@@ -58,10 +67,11 @@ export default function FollowupDetail() {
     <div className="app-shell">
       <div className="topbar">
         <button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button>
-        <h1>Order {f.jewelCamNumber}</h1>
+        <h1 style={{ flex: 1, minWidth: 0 }}>Order {f.jewelCamNumber}</h1>
+        {f.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
         {f.status === 'complete'
           ? <span className="badge" style={{ background: '#22c55e1a', color: '#22c55e' }}><span className="dot" style={{ background: '#22c55e' }} /> Complete</span>
-          : <span className={`badge ${f.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{f.checkedToday ? '✓ Checked today' : 'Pending'}</span>}
+          : <span className={`badge ${f.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{f.checkedToday ? '✓ Checked' : 'Pending'}</span>}
       </div>
 
       <div className="screen screen-pad-bottom">
@@ -72,6 +82,23 @@ export default function FollowupDetail() {
             <option value="">Unassigned</option>
             {assignable.map((u) => <option key={u.id} value={u.id}>{u.name}{u.code ? ` · ${u.code}` : ''}</option>)}
           </select>
+        </div>
+
+        {/* Nickname + Urgent */}
+        <div className="card card-tight" style={{ marginBottom: 12 }}>
+          <label style={{ fontSize: 12.5, color: 'var(--ink-soft)', fontWeight: 700 }}>Nickname</label>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <input className="input" style={{ flex: 1 }} autoComplete="off" value={nick}
+              onChange={(e) => setNick(e.target.value)} placeholder="e.g. Sharma ji wedding" />
+            {nick !== (f.nickname || '') && (
+              <button className="btn btn-primary" style={{ flex: '0 0 auto' }}
+                onClick={() => setFollowupNickname(fid, nick).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save</button>
+            )}
+          </div>
+          <button type="button" className={`fu-urgent-toggle ${f.urgent ? 'on' : ''}`} style={{ marginTop: 10 }}
+            onClick={() => setFollowupUrgent(fid, !f.urgent).catch(() => {})}>
+            ★ {f.urgent ? 'Urgent / Important' : 'Mark Urgent / Important'}
+          </button>
         </div>
 
         {/* Items */}
@@ -93,6 +120,42 @@ export default function FollowupDetail() {
         ))}
 
         <button className="btn btn-primary btn-block" style={{ margin: '14px 0' }} onClick={() => setLogging(true)}>Log action</button>
+
+        {/* Tasks */}
+        <div className="section-title">Tasks</div>
+        {openTasks.length === 0 && doneTasks.length === 0 ? (
+          <p className="faint" style={{ fontSize: 13 }}>No tasks. Add one from “Log action”.</p>
+        ) : (
+          <>
+            {openTasks.map((t) => (
+              <div key={t.id} className={`card card-tight fu-task ${taskDueSoon(t.dueDate) ? 'due' : ''}`} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 11 }}>
+                <button className="fu-task-check" title="Mark done" onClick={() => toggleTask(fid, t.id, true, profile)} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>{t.note}</div>
+                  <div className="fu-meta" style={{ marginTop: 3 }}>
+                    {typeof t.dueDate === 'number' && (
+                      <span style={{ color: taskDueSoon(t.dueDate) ? '#ef4444' : 'var(--ink-faint)', fontWeight: 700 }}>
+                        {taskDueSoon(t.dueDate) ? 'Due · ' : ''}{formatDate(t.dueDate)}
+                      </span>
+                    )}
+                    {t.by && <span>· {t.by}</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+            {doneTasks.map((t) => (
+              <div key={t.id} className="card card-tight" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 11, opacity: 0.65 }}>
+                <button className="fu-task-check done" title="Mark not done" onClick={() => toggleTask(fid, t.id, false, profile)}>✓</button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, textDecoration: 'line-through' }}>{t.note}</div>
+                  <div className="fu-meta" style={{ marginTop: 3 }}>
+                    <span>done</span>{t.doneBy && <span>· {t.doneBy}</span>}{t.doneAt && <span>· {formatDateTime(t.doneAt)}</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
 
         {/* History */}
         <div className="section-title">History</div>

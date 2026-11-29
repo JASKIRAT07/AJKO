@@ -781,3 +781,33 @@ body {
 .fu-event-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .fu-event-action { font-weight: 800; font-size: 14px; color: var(--ink); }
 .fu-event-result { font-size: 13.5px; color: var(--ink-soft); margin-top: 3px; line-height: 1.45; }
+
+/* ===== Order Follow-up — tasks / nickname / urgent ===================== */
+.fu-title-sub { font-weight: 600; color: var(--ink-soft); }
+.fu-urgent-tag {
+  display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto;
+  padding: 3px 8px; border-radius: 99px; background: #ef44441a; color: #dc2626;
+  font-size: 11px; font-weight: 800; letter-spacing: .2px; white-space: nowrap;
+}
+.fu-taskflag {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 99px;
+  background: var(--primary-soft); color: var(--primary-dark); font-weight: 800; font-size: 11px;
+  font-family: var(--font-mono);
+}
+.fu-taskflag.due { background: #ef44441a; color: #dc2626; }
+.fu-attention { box-shadow: 0 0 0 1.5px #ef444455, var(--shadow); }
+
+.fu-urgent-toggle {
+  width: 100%; padding: 10px; border-radius: var(--radius-sm); font-weight: 800; font-size: 13.5px;
+  border: 1.5px solid #ef4444; background: #fff; color: #dc2626; cursor: pointer; transition: all .15s;
+}
+.fu-urgent-toggle.on { background: #ef4444; color: #fff; }
+
+.fu-task.due { border-left: 4px solid #ef4444; padding-left: 12px; }
+.fu-task-check {
+  width: 24px; height: 24px; min-width: 24px; border-radius: 50%; border: 2px solid var(--line);
+  background: #fff; cursor: pointer; display: grid; place-items: center; color: #fff;
+  font-size: 13px; font-weight: 900; flex: 0 0 auto; transition: all .15s;
+}
+.fu-task-check:hover { border-color: var(--green); }
+.fu-task-check.done { background: var(--green); border-color: var(--green); }

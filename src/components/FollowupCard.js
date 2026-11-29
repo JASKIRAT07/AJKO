@@ -25,6 +25,8 @@ export function LogActionModal({ followup, actor, onClose }) {
   const firstOpen = items.find((it) => it.stage !== FU_DONE) || items[0];
   const [itemLetter, setItemLetter] = useState(firstOpen ? firstOpen.letter : '');
   const [newStage, setNewStage] = useState(''); // '' = no change
+  const [taskNote, setTaskNote] = useState('');
+  const [taskDue, setTaskDue] = useState('');
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -32,7 +34,11 @@ export function LogActionModal({ followup, actor, onClose }) {
     setBusy(true);
     try {
       await logAction(followup.id, {
-        action, result: result.trim(), itemLetter: newStage ? itemLetter : '', newStage,
+        action,
+        result: result.trim(),
+        itemLetter: newStage ? itemLetter : '',
+        newStage,
+        task: taskNote.trim() ? { note: taskNote.trim(), dueDate: taskDue } : null,
       }, actor);
       onClose();
     } catch (e) {
@@ -71,6 +77,17 @@ export function LogActionModal({ followup, actor, onClose }) {
           </div>
         </div>
 
+        <div className="field">
+          <label>Create follow-up task (optional)</label>
+          <input className="input" autoComplete="off" value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder="e.g. Karigar to send murki designs" />
+          {taskNote.trim() && (
+            <div style={{ marginTop: 8 }}>
+              <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Resurface on</label>
+              <input className="input" autoComplete="off" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+            </div>
+          )}
+        </div>
+
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
           <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={!action || busy} onClick={save}>
@@ -98,15 +115,20 @@ function FollowupCard({ followup, actor }) {
   const items = followup.items || [];
   const edge = fuStage(followup.repStage).color;
   const multi = items.length > 1;
-  const title = `${followup.jewelCamNumber} · ${multi ? `${items.length} items` : (items[0]?.name || '—')}`;
+  const headline = followup.nickname || (multi ? `${items.length} items` : (items[0]?.name || '—'));
   const due = dueLabel(followup.dueMs);
+  const openTasks = followup.openTasks || [];
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
 
   return (
-    <div className="card fu-card" style={{ borderLeftColor: edge, marginBottom: 10 }}>
+    <div className={`card fu-card ${followup.attention ? 'fu-attention' : ''}`} style={{ borderLeftColor: edge, marginBottom: 10 }}>
       <div onClick={go} style={{ cursor: 'pointer' }}>
         <div className="fu-card-top">
-          <span className="fu-title">{title}</span>
+          <span className="fu-title">
+            {followup.jewelCamNumber}
+            <span className="fu-title-sub"> · {headline}</span>
+          </span>
+          {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           {followup.status === 'complete'
             ? <span className="badge" style={{ background: '#22c55e1a', color: '#22c55e' }}><span className="dot" style={{ background: '#22c55e' }} /> Complete</span>
             : <span className={`badge ${followup.checkedToday ? 'fu-checked' : 'fu-pending'}`}>{followup.checkedToday ? '✓ Checked' : 'Pending'}</span>}
@@ -114,10 +136,14 @@ function FollowupCard({ followup, actor }) {
 
         <div className="fu-meta">
           <span>Store #{followup.jewelCamNumber}</span>
+          {followup.nickname && !multi && items[0] && <span>{items[0].name}</span>}
           {followup.assignee && (
             <span className="fu-assignee" title={followup.assignee}>{initials(followup.assignee)}</span>
           )}
           {due && <span style={{ color: due.color, fontWeight: 700 }}>{due.text}</span>}
+          {openTasks.length > 0 && (
+            <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length} task{openTasks.length > 1 ? 's' : ''}</span>
+          )}
         </div>
 
         {multi ? (

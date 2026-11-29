@@ -74,16 +74,34 @@ export function repStageOf(items) {
   ), open[0].stage);
 }
 
-// Decorate a raw followup doc for display.
+// True when a task's due date is today or already past (end-of-today cutoff).
+export function taskDueSoon(dueMs) {
+  if (typeof dueMs !== 'number') return false;
+  const end = new Date(); end.setHours(23, 59, 59, 999);
+  return dueMs <= end.getTime();
+}
+
+// Decorate a raw followup doc for display. New fields (tasks/nickname/urgent)
+// are read defensively so existing docs that predate them still render.
 export function decorateFollowup(f) {
   const items = f.items || [];
+  const tasks = f.tasks || [];
+  const openTasks = tasks.filter((t) => !t.done);
+  const status = deriveStatus(items);
   return {
     ...f,
     items,
-    status: deriveStatus(items),
+    status,
     repStage: repStageOf(items),
     dueMs: earliestDue(items),
     checkedToday: isToday(f.lastCheckedDate),
+    tasks,
+    openTasks,
+    // Order resurfaces as "needs attention" when it has an open task due
+    // today/overdue — even if the stage hasn't moved.
+    attention: status !== 'complete' && openTasks.some((t) => taskDueSoon(t.dueDate)),
+    nickname: f.nickname || '',
+    urgent: !!f.urgent,
   };
 }
 
@@ -254,7 +272,7 @@ export async function addManualItem({
 // Appends a history entry, optionally updates one item's stage, and refreshes
 // lastCheckedDate (order-level + every item). Read-modify-write for safety.
 export async function logAction(followupId, {
-  action, result, itemLetter, newStage,
+  action, result, itemLetter, newStage, task,
 }, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
   const snap = await getDoc(ref);
@@ -272,6 +290,23 @@ export async function logAction(followupId, {
     return patch;
   });
 
+  // Optional follow-up task raised from this action (a short note + resurface date).
+  let tasks = data.tasks || [];
+  let taskNote = null;
+  if (task && task.note && task.note.trim()) {
+    taskNote = task.note.trim();
+    tasks = [...tasks, {
+      id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
+      note: taskNote,
+      dueDate: task.dueDate ? new Date(task.dueDate).getTime() : null,
+      done: false,
+      doneAt: null,
+      doneBy: '',
+      createdAt: now,
+      by: actor?.code || actor?.name || 'system',
+    }];
+  }
+
   const entry = {
     by: actor?.code || actor?.name || 'system',
     byName: actor?.name || '',
@@ -279,14 +314,46 @@ export async function logAction(followupId, {
     action: action || '',
     result: result || '',
     stageChange,
+    task: taskNote,
     timestamp: now,
   };
 
   await updateDoc(ref, {
     items,
     history: [...(data.history || []), entry],
+    tasks,
     lastCheckedDate: now,
     status: deriveStatus(items),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Mark a follow-up task done / not-done. Done tasks stay on the doc (history).
+export async function toggleTask(followupId, taskId, done, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const tasks = (snap.data().tasks || []).map((t) => (t.id === taskId ? {
+    ...t,
+    done,
+    doneAt: done ? Date.now() : null,
+    doneBy: done ? (actor?.code || actor?.name || '') : '',
+  } : t));
+  await updateDoc(ref, { tasks, updatedAt: serverTimestamp() });
+}
+
+// Optional manual nickname for an order (e.g. "Sharma ji wedding").
+export async function setFollowupNickname(followupId, nickname) {
+  await updateDoc(doc(db, 'orderFollowups', followupId), {
+    nickname: String(nickname || '').trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Urgent/Important flag.
+export async function setFollowupUrgent(followupId, urgent) {
+  await updateDoc(doc(db, 'orderFollowups', followupId), {
+    urgent: !!urgent,
     updatedAt: serverTimestamp(),
   });
 }

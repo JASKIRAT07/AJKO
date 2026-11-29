@@ -51,6 +51,8 @@ export default function Followups() {
   const [stageKey, setStageKey] = useState('');
   const [search, setSearch] = useState('');
   const [showNew, setShowNew] = useState(false);
+  const [sort, setSort] = useState('latest'); // 'latest' (by order no) | 'due'
+  const [urgentOnly, setUrgentOnly] = useState(false);
 
   const stageCounts = useMemo(() => {
     const c = {};
@@ -66,19 +68,37 @@ export default function Followups() {
 
   const list = useMemo(() => {
     let out = followups;
+    if (urgentOnly) out = out.filter((f) => f.urgent);
     if (stageKey) {
       out = out.filter((f) => (stageKey === FU_DONE
         ? f.status === 'complete'
         : f.status !== 'complete' && f.repStage === stageKey));
     }
-    if (view === 'pending') out = out.filter((f) => f.status === 'open' && !f.checkedToday);
-    if (view === 'checked') out = out.filter((f) => f.checkedToday);
+    // Pending surfaces anything that still needs a look today: unchecked OR with
+    // a task due/overdue (so task reminders pull it back even if checked).
+    if (view === 'pending') out = out.filter((f) => f.status === 'open' && (!f.checkedToday || f.attention));
+    if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
     const q = search.trim().toLowerCase();
-    if (q) out = out.filter((f) => String(f.jewelCamNumber || '').toLowerCase().includes(q));
-    const rank = (f) => (f.status === 'complete' ? 2 : 0) + (f.checkedToday ? 1 : 0);
-    return out.slice().sort((a, b) => rank(a) - rank(b)
-      || (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs));
-  }, [followups, view, stageKey, search]);
+    if (q) {
+      out = out.filter((f) => String(f.jewelCamNumber || '').toLowerCase().includes(q)
+        || String(f.nickname || '').toLowerCase().includes(q));
+    }
+    // Needs-attention first, then open, then checked, then complete.
+    const rank = (f) => {
+      if (f.status === 'complete') return 3;
+      if (f.attention) return 0;
+      return f.checkedToday ? 2 : 1;
+    };
+    const dueAsc = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
+    const byNumberDesc = (a, b) => {
+      const an = parseFloat(a.jewelCamNumber); const bn = parseFloat(b.jewelCamNumber);
+      if (!Number.isNaN(an) && !Number.isNaN(bn)) return bn - an;
+      return String(b.jewelCamNumber).localeCompare(String(a.jewelCamNumber));
+    };
+    // Urgent filter is always ordered by nearest due date.
+    const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
+    return out.slice().sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+  }, [followups, view, stageKey, search, sort, urgentOnly]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -112,12 +132,25 @@ export default function Followups() {
           <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${openList.length ? (checkedToday / openList.length) * 100 : 0}%` }} /></div>
         </div>
 
-        {/* All / Pending / Checked */}
+        {/* All / Pending / Checked + Urgent */}
         <div className="pill-row" style={{ marginTop: 12 }}>
           {VIEWS.map((v) => (
             <button key={v.key} className={`chip ${view === v.key ? 'chip-active' : ''}`} onClick={() => setView(v.key)}>{v.label}</button>
           ))}
+          <button className="chip fu-urgent-chip" aria-pressed={urgentOnly}
+            style={urgentOnly ? { background: '#ef4444', borderColor: '#ef4444', color: '#fff' } : { color: '#ef4444' }}
+            onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
           <span style={{ flex: 1 }} />
+        </div>
+
+        {/* Sort toggle */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <span className="faint" style={{ fontSize: 12.5 }}>Sort by</span>
+          <div className="toggle">
+            <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest first</button>
+            <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
+          </div>
+          {urgentOnly && <span className="faint" style={{ fontSize: 11.5 }}>· urgent sorted by due</span>}
         </div>
 
         {/* Stage filter chips */}
