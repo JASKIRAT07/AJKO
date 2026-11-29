@@ -663,3 +663,8 @@ Object.assign(exports, require('./sarvam'));
 // Registers NEW functions only (plivoTestCall, plivoAnswer). No existing
 // function above is touched.
 Object.assign(exports, require('./plivo'));
+
+// ---- 8. Twice-daily WhatsApp order report — isolated module -----------------
+// Registers NEW functions only (dailyOrderReport11am, dailyOrderReport630pm).
+// Reuses the existing WhatsApp credentials; no existing function is touched.
+Object.assign(exports, require('./report'));
