@@ -6,7 +6,7 @@ import {
 } from '../hooks/useCollections';
 import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
-  FU_OPEN_STAGES, FU_DONE, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
+  FU_OPEN_STAGES, FU_BOX_STAGES, FU_DONE, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
@@ -47,11 +47,20 @@ export default function Followups() {
   }, [channels]);
 
   const followups = useMemo(() => rawFollowups.map(decorateFollowup), [rawFollowups]);
+  // Removed orders (their AJKO order was deleted) drop out of every active view.
+  const activeFollowups = useMemo(() => followups.filter((f) => !f.removed), [followups]);
   const followupMap = useMemo(() => {
     const m = {};
     rawFollowups.forEach((f) => { m[f.id] = f; });
     return m;
   }, [rawFollowups]);
+
+  // Count of orders in each stage (by representative stage) — for the boxes.
+  const stageCounts = useMemo(() => {
+    const c = {};
+    activeFollowups.forEach((f) => { c[f.repStage] = (c[f.repStage] || 0) + 1; });
+    return c;
+  }, [activeFollowups]);
 
   // Auto-open / sync AJKO orders (idempotent). Default owner = Harpreet.
   const syncingRef = useRef(false);
@@ -59,10 +68,10 @@ export default function Followups() {
   useEffect(() => {
     if (!enabled || syncingRef.current || !rawOrders.length) return;
     syncingRef.current = true;
-    ensureAjkoFollowups(rawOrders, followupMap, supplierCodeOf, syncedIdsRef.current, defaultAssignee)
+    ensureAjkoFollowups(rawOrders, followupMap, supplierCodeOf, syncedIdsRef.current, defaultAssignee, isAdmin)
       .catch((e) => console.error('Follow-up auto-open failed', e))
       .finally(() => { syncingRef.current = false; });
-  }, [enabled, rawOrders, followupMap, supplierCodeOf, defaultAssignee]);
+  }, [enabled, rawOrders, followupMap, supplierCodeOf, defaultAssignee, isAdmin]);
 
   const [mode, setMode] = useState('list'); // 'list' | 'map'
   const [view, setView] = useState('all');
@@ -73,11 +82,11 @@ export default function Followups() {
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [showRange, setShowRange] = useState(false);
 
-  const openList = followups.filter((f) => f.status === 'open');
+  const openList = activeFollowups.filter((f) => f.status === 'open');
   const checkedToday = openList.filter((f) => f.checkedToday).length;
 
   const list = useMemo(() => {
-    let out = followups;
+    let out = activeFollowups;
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (stageKey) {
       out = out.filter((f) => (stageKey === FU_DONE
@@ -111,16 +120,16 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [followups, view, stageKey, search, sort, urgentOnly]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
   // ---- order map grid ----
   const byNum = useMemo(() => {
     const m = {};
-    followups.forEach((f) => { const n = numOf(f.jewelCamNumber); if (Number.isFinite(n)) m[n] = f; });
+    activeFollowups.forEach((f) => { const n = numOf(f.jewelCamNumber); if (Number.isFinite(n)) m[n] = f; });
     return m;
-  }, [followups]);
+  }, [activeFollowups]);
   const grid = useMemo(() => {
     const nums = Object.keys(byNum).map(Number);
     const trueMax = nums.length ? Math.max(...nums) : 0;
@@ -150,6 +159,20 @@ export default function Followups() {
       </div>
 
       <div className="screen screen-pad-bottom">
+        {/* Stage-count boxes — every possible stage, at a glance */}
+        <div className="fu-stat-grid">
+          {FU_BOX_STAGES.map((s) => {
+            const active = stageKey === s.key && mode === 'list';
+            return (
+              <button key={s.key} type="button" className={`fu-stat ${active ? 'on' : ''}`}
+                style={{ '--c': s.color }} onClick={() => { setMode('list'); setStageKey(active ? '' : s.key); }}>
+                <span className="fu-stat-n">{stageCounts[s.key] || 0}</span>
+                <span className="fu-stat-l">{s.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Checked today X of Y */}
         <div className="fu-progress-wrap">
           <div className="fu-progress-head">

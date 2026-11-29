@@ -910,3 +910,20 @@ body {
   margin: 9px 0; padding: 8px 0; border-radius: 10px;
   font-weight: 800; font-size: 13.5px; cursor: pointer;
 }
+
+/* White-inside stage card (follow-up): stage border + glow OUTSIDE only, white
+   inside. The stage colour lives only on the stage strip (.fu2-stagebar). */
+.stage-glow-plain {
+  border: 2px solid var(--stage-border, var(--line));
+  background: var(--card);
+  animation: pulseStage 2.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-glow-plain { animation: none; box-shadow: 0 8px 24px var(--stage-glow, transparent); }
+}
+
+/* Stage-count boxes — bigger, every stage visible at a glance (5 per row) */
+.fu-stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 14px; }
+.fu-stat-grid .fu-stat { padding: 11px 4px 9px; }
+.fu-stat-grid .fu-stat-n { font-size: 22px; }
+.fu-stat-grid .fu-stat-l { font-size: 9.5px; }

@@ -146,7 +146,7 @@ function FollowupCard({ followup, actor }) {
   const onTakeAction = () => (items.length === 1 ? setActing(items[0].letter) : go());
 
   return (
-    <div className={`card fu-card2 stage-glow ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10, ...stageGlowStyle(stageColor) }}>
+    <div className={`card fu-card2 stage-glow-plain ${followup.attention ? 'fu-attention' : ''}`} style={{ marginBottom: 10, ...stageGlowStyle(stageColor) }}>
       <div className="fu2-head" onClick={go}>
         <div className="fu2-head-l">
           <div className="fu2-jk">

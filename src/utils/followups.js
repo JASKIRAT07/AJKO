@@ -37,6 +37,16 @@ export const FU_DONE = 'ready_npd';
 // The five "open" stage boxes shown in the header (Ready NPD is the done state).
 export const FU_OPEN_STAGES = FU_STAGES.filter((s) => s.key !== FU_DONE);
 
+// Every possible stage shown as a count box at the top (item 3). The four extra
+// states are display-only for now (no item is auto-set to them yet).
+export const FU_BOX_STAGES = [
+  ...FU_STAGES,
+  { key: 'pk_order', label: 'PK order', color: STAGE_COLORS.pk_order },
+  { key: 'order_fulfilled', label: 'Order fulfilled', color: STAGE_COLORS.order_fulfilled },
+  { key: 'on_hold', label: 'On hold', color: STAGE_COLORS.on_hold },
+  { key: 'customer_cancelled', label: 'Customer cancelled', color: STAGE_COLORS.customer_cancelled },
+];
+
 export function fuStage(key) {
   return FU_STAGES.find((s) => s.key === key) || FU_STAGES[0];
 }
@@ -99,22 +109,27 @@ export function taskDueSoon(dueMs) {
 // are read defensively so existing docs that predate them still render.
 export function decorateFollowup(f) {
   const items = f.items || [];
+  // A removed item (its AJKO order was deleted) is kept for history but excluded
+  // from all active counts/derivations. An order with NO active items is
+  // itself "removed" and drops out of the board.
+  const activeItems = items.filter((it) => !it.removed);
+  const removed = items.length > 0 && activeItems.length === 0;
   const tasks = f.tasks || [];
   const openTasks = tasks.filter((t) => !t.done);
-  const status = deriveStatus(items);
+  const status = deriveStatus(activeItems);
   return {
     ...f,
     items,
+    activeItems,
+    removed,
     status,
-    repStage: repStageOf(items),
-    dueMs: earliestDue(items),
-    // "Checked today" only when EVERY item has an action logged today.
-    checkedToday: items.length > 0 && items.every((it) => isToday(it.lastCheckedDate)),
+    repStage: repStageOf(activeItems),
+    dueMs: earliestDue(activeItems),
+    // "Checked today" only when EVERY active item has an action logged today.
+    checkedToday: activeItems.length > 0 && activeItems.every((it) => isToday(it.lastCheckedDate)),
     tasks,
     openTasks,
-    // Order resurfaces as "needs attention" when it has an open task due
-    // today/overdue — even if the stage hasn't moved.
-    attention: status !== 'complete' && openTasks.some((t) => taskDueSoon(t.dueDate)),
+    attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
     nickname: f.nickname || '',
     urgent: !!f.urgent,
   };
@@ -203,10 +218,13 @@ function orderToItem(order, letter, supplierCode) {
 // `syncedIds` is a Set of order ids already mirrored THIS session — it guards
 // the window between a successful write and the snapshot catching up, so a
 // re-run never double-creates a doc or double-appends an item.
-export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds, defaultAssignee) {
+export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds, defaultAssignee, canMarkRemoved) {
   const seen = syncedIds || new Set();
   const da = defaultAssignee || {};
   const ordersById = {};
+  // EVERY order id (incl. drafts) — an AJKO item whose orderId is missing here
+  // means the order was truly DELETED (not just a draft or out of this view).
+  const allOrderIds = new Set((orders || []).map((o) => o.id));
   const groups = {};
   for (const o of orders || []) {
     if (o.isDraft) continue; // drafts aren't real orders yet
@@ -249,8 +267,19 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
       //     stage. A change here means the karigar moved it in the pipeline — log it.
       let items = base.map((it) => {
         if (it.source === 'ajko' && it.orderId) {
+          // Orphaned — the AJKO order was DELETED. Mark removed (keep history),
+          // never hard-delete. Admin-only (full order visibility required).
+          if (canMarkRemoved && !it.removed && !allOrderIds.has(it.orderId)) {
+            changed = true;
+            histEntries.push({
+              by: 'System', byName: '', byId: '',
+              action: 'Removed', result: `${it.appOrderNo || `item ${it.letter}`} was deleted in AJKO — card kept, history preserved.`,
+              stageChange: null, itemLetter: it.letter, source: 'ajko-delete', timestamp: Date.now(),
+            });
+            return { ...it, removed: true, removedAt: Date.now() };
+          }
           const o = ordersById[it.orderId];
-          if (o) {
+          if (o && !it.removed) {
             const mapped = mapOrderStage(o.stage);
             if (it.stage !== mapped) {
               changed = true;

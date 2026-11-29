@@ -86,22 +86,26 @@ export default function FollowupDetail() {
         {/* Items at the TOP — each has its own Take action button */}
         <div className="section-title">Items</div>
         {f.items.map((it) => (
-          <div key={it.letter} className="card card-tight" style={{ marginBottom: 8 }}>
+          <div key={it.letter} className="card card-tight" style={{ marginBottom: 8, opacity: it.removed ? 0.6 : 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="fu-letter">{it.letter}</span>
-              <span style={{ flex: 1, fontWeight: 700 }}>{it.name}</span>
-              <FuChip stageKey={it.stage} small />
+              <span style={{ flex: 1, fontWeight: 700, textDecoration: it.removed ? 'line-through' : 'none' }}>{it.name || (it.removed ? 'Removed' : '')}</span>
+              {it.removed
+                ? <span className="badge" style={{ background: `${STAGE_COLORS.on_hold}1a`, color: STAGE_COLORS.on_hold }}><span className="dot" style={{ background: STAGE_COLORS.on_hold }} /> Removed</span>
+                : <FuChip stageKey={it.stage} small />}
             </div>
             <div className="fu-meta" style={{ marginTop: 6 }}>
               <span className="chip spec-chip">{it.source === 'ajko' ? 'AJKO' : `${it.channel || '—'} · manual`}</span>
               {it.appOrderNo && <span>{it.appOrderNo}</span>}
               {it.supplierCode && <span>Supplier {it.supplierCode}</span>}
-              {it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>}
+              {it.removed ? <span>Deleted in AJKO</span> : (it.lastCheckedDate && <span>Checked {formatDateTime(it.lastCheckedDate)}</span>)}
             </div>
-            <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
-              Take action · item {it.letter}
-            </button>
-            {it.source === 'ajko' && it.orderId && (
+            {!it.removed && (
+              <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
+                Take action · item {it.letter}
+              </button>
+            )}
+            {!it.removed && it.source === 'ajko' && it.orderId && (
               <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => nav(`/order/${it.orderId}`)}>
                 View AJKO order {it.appOrderNo || ''} →
               </button>
