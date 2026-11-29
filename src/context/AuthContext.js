@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'fu-tasks-v76';
+export const AUTH_BUILD = 'abortfix-v77';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);
@@ -70,6 +70,7 @@ export function AuthProvider({ children }) {
         try {
           d = await findUserDoc();
         } catch (e) {
+          if (e && e.name === 'AbortError') return; // request torn down — benign, not a failure
           if (!cancelled) { setAuthError(`lookup denied: ${e.code || ''} ${e.message || e}`); setProfile(null); setLoading(false); }
           return;
         }
@@ -94,6 +95,7 @@ export function AuthProvider({ children }) {
             userId: d.id, role: data.role, channelId: data.channelId || null, isActive: data.isActive !== false,
           });
         } catch (e) {
+          if (e && e.name === 'AbortError') return; // request torn down — benign, not a failure
           if (!cancelled) {
             setAuthError(`mirror write blocked: ${e.code || ''} ${e.message || e}`);
             setProfile(null); setLoading(false);
@@ -113,6 +115,7 @@ export function AuthProvider({ children }) {
           ensureMirror(p.id, p); // keep mirror in sync with role/channel changes
         });
       } catch (e) {
+        if (e && e.name === 'AbortError') return; // request torn down — benign, not a failure
         console.error('auth resolve failed', e);
         if (!cancelled) { setAuthError(`resolve failed: ${e.code || ''} ${e.message || e}`); setProfile(null); setLoading(false); }
       }
