@@ -386,8 +386,8 @@ export async function addManualItem({
 }) {
   const num = String(jewelCamNumber || '').trim();
   if (!num) throw new Error('Jewel Cam order number is required.');
-  if (!itemName || !itemName.trim()) throw new Error('Item name is required.');
   if (!dueDate) throw new Error('Due date is required.');
+  // Item name is OPTIONAL — only the number + due date are required.
   const st = stage || 'new_order';
   // Supplier + where-processed are only meaningful (and required) once the order
   // is past New order — a New order hasn't been processed anywhere yet.
@@ -401,7 +401,7 @@ export async function addManualItem({
   const da = assignee || {};
   const newItem = (letter) => ({
     letter,
-    name: itemName.trim(),
+    name: (itemName || '').trim(),
     stage: st,
     channel: st === 'new_order' ? '' : (channel || 'Other'),
     supplierCode: st === 'new_order' ? '' : (supplierCode || ''),
@@ -622,19 +622,23 @@ export async function markItemReadyNpdForOrder(order) {
 // Edit a NON-AJKO item's details after opening (item 1): where processed
 // (channel) and supplier/SP code. AJKO items are driven by the AJKO order, so
 // they are not editable here.
-export async function updateManualItem(followupId, itemLetter, { channel, supplierCode }) {
+export async function updateManualItem(followupId, itemLetter, {
+  name, channel, supplierCode, dueDate,
+}) {
   const ref = doc(db, 'orderFollowups', followupId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('Order not found.');
   const items = (snap.data().items || []).map((it) => {
     if (it.letter !== itemLetter || it.source === 'ajko') return it;
-    return {
-      ...it,
-      channel: channel !== undefined ? channel : it.channel,
-      supplierCode: supplierCode !== undefined ? supplierCode : it.supplierCode,
-    };
+    const patch = { ...it };
+    if (name !== undefined) patch.name = name.trim();
+    if (channel !== undefined) patch.channel = channel;
+    if (supplierCode !== undefined) patch.supplierCode = supplierCode;
+    if (dueDate !== undefined) patch.dueDate = dueDate ? new Date(dueDate).getTime() : null;
+    return patch;
   });
-  await updateDoc(ref, { items, updatedAt: serverTimestamp() });
+  const ds = items.map((it) => it.dueDate).filter((x) => typeof x === 'number');
+  await updateDoc(ref, { items, dueDate: ds.length ? Math.min(...ds) : null, updatedAt: serverTimestamp() });
 }
 
 // Item-wise delete (soft, two-way). Marks THIS tracker item deleted — kept for

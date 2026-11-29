@@ -26,7 +26,7 @@ export default function FollowupDetail() {
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(null); // itemLetter being acted on
   const [editing, setEditing] = useState(null); // manual itemLetter being edited
-  const [edit, setEdit] = useState({ channel: 'WhatsApp', supplierCode: '' });
+  const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '' });
   const [nick, setNick] = useState('');
 
   useEffect(() => {
@@ -79,7 +79,15 @@ export default function FollowupDetail() {
     catch (e) { alert(`Could not send request: ${e.message || e}`); }
   };
 
-  const startEdit = (it) => { setEditing(it.letter); setEdit({ channel: it.channel || 'WhatsApp', supplierCode: it.supplierCode || '' }); };
+  const startEdit = (it) => {
+    setEditing(it.letter);
+    setEdit({
+      name: it.name || '',
+      channel: it.channel || 'WhatsApp',
+      supplierCode: it.supplierCode || '',
+      dueDate: typeof it.dueDate === 'number' ? new Date(it.dueDate).toISOString().slice(0, 10) : '',
+    });
+  };
   const saveEdit = async (letter) => {
     try { await updateManualItem(fid, letter, edit); setEditing(null); }
     catch (e) { alert(`Could not save: ${e.message || e}`); }
@@ -142,6 +150,10 @@ export default function FollowupDetail() {
               </div>
               {editing === it.letter && (
                 <div className="card card-tight" style={{ marginTop: 8, background: 'var(--primary-soft)' }}>
+                  <div className="field"><label>Item name</label>
+                    <input className="input" autoComplete="off" value={edit.name} onChange={(e) => setEdit((x) => ({ ...x, name: e.target.value }))} placeholder="Tikka, Passa, Set…" /></div>
+                  <div className="field"><label>Due date</label>
+                    <input className="input" autoComplete="off" type="date" value={edit.dueDate} onChange={(e) => setEdit((x) => ({ ...x, dueDate: e.target.value }))} /></div>
                   <div className="row-2">
                     <div className="field"><label>Where processed</label>
                       <select className="select" value={edit.channel} onChange={(e) => setEdit((x) => ({ ...x, channel: e.target.value }))}>
@@ -208,7 +220,7 @@ export default function FollowupDetail() {
 
         {/* History */}
         <div className="section-title">History</div>
-        {history.length === 0 ? (
+        {history.length === 0 && !f.createdAt ? (
           <p className="faint" style={{ fontSize: 13 }}>No actions logged yet.</p>
         ) : (
           <div className="fu-timeline">
@@ -226,6 +238,14 @@ export default function FollowupDetail() {
                 </div>
               </div>
             ))}
+            {f.createdAt && (
+              <div className="fu-event">
+                <div className="fu-event-head">
+                  <span className="fu-event-action">Order opened</span>
+                  <span className="faint" style={{ fontSize: 11.5 }}>{formatDateTime(f.createdAt)}</span>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

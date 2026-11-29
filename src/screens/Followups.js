@@ -363,7 +363,8 @@ function NewOrderModal({ onClose, assignee }) {
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const needsProc = form.stage !== 'new_order';
-  const valid = form.jewelCamNumber.trim() && form.itemName.trim() && form.dueDate
+  // Only the order number + due date are required; the rest is optional.
+  const valid = form.jewelCamNumber.trim() && form.dueDate
     && (!needsProc || (form.supplierCode.trim() && form.channel.trim()));
 
   const save = async () => {
@@ -385,7 +386,7 @@ function NewOrderModal({ onClose, assignee }) {
 
         <div className="field"><label>Jewel Cam order number <span className="req">*</span></label>
           <input className="input" autoComplete="off" value={form.jewelCamNumber} onChange={(e) => set('jewelCamNumber', e.target.value)} placeholder="e.g. 1900" /></div>
-        <div className="field"><label>Item name <span className="req">*</span></label>
+        <div className="field"><label>Item name (optional)</label>
           <input className="input" autoComplete="off" value={form.itemName} onChange={(e) => set('itemName', e.target.value)} placeholder="Tikka, Passa, Set…" /></div>
         <div className="field"><label>Due date <span className="req">*</span></label>
           <input className="input" autoComplete="off" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></div>
