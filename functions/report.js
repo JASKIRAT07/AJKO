@@ -31,8 +31,9 @@ const ADMIN_REPORT_NUMBERS = [
   '919814178486', // Papa ji
 ];
 
-// The approved Meta template — Utility, English, 5 variables.
-const TEMPLATE_NAME = 'ajko_daily_order_report';
+// The approved Meta template — English, 5 variables. NOTE the trailing
+// underscore: the exact name in WhatsApp Manager is "ajko_order_report_".
+const TEMPLATE_NAME = 'ajko_order_report_';
 
 // Simple shared key that guards the manual "send test report now" trigger, so a
 // stray hit on the public URL can't fire a report. Pass it as ?key=... in the
