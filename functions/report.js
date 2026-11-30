@@ -13,6 +13,7 @@
  *   data, no history, and none of the existing reminder functions.
  */
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { onRequest } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const admin = require('firebase-admin'); // already initializeApp()'d in index.js
@@ -32,6 +33,11 @@ const ADMIN_REPORT_NUMBERS = [
 
 // The approved Meta template — Utility, English, 5 variables.
 const TEMPLATE_NAME = 'ajko_daily_order_report';
+
+// Simple shared key that guards the manual "send test report now" trigger, so a
+// stray hit on the public URL can't fire a report. Pass it as ?key=... in the
+// URL. Change it any time; it only protects this test trigger.
+const TEST_TRIGGER_KEY = 'ajko-report-7f3k9q2x';
 // ==========================================================================
 
 // Follow-up stage model — mirrors src/utils/followups.js exactly so the report
@@ -269,4 +275,26 @@ exports.dailyOrderReport11am = onSchedule(
 exports.dailyOrderReport630pm = onSchedule(
   { schedule: '30 18 * * *', timeZone: 'Asia/Kolkata', secrets: WA_SECRETS },
   buildAndSend,
+);
+
+// Manual "send test report NOW" — fires the EXACT same buildAndSend as the two
+// schedules (same template, same live data, same recipients), so a test proves
+// the real thing. Key-gated; read-only on order data. Does not affect the
+// scheduled functions in any way.
+exports.sendTestReportNow = onRequest(
+  { secrets: WA_SECRETS },
+  async (req, res) => {
+    const key = req.query.key || (req.body && req.body.key);
+    if (key !== TEST_TRIGGER_KEY) {
+      res.status(403).send('Forbidden — missing or wrong ?key=');
+      return;
+    }
+    try {
+      await buildAndSend();
+      res.status(200).send(`Test report fired at ${new Date().toISOString()} → ${ADMIN_REPORT_NUMBERS.filter(Boolean).join(', ') || '(no recipients set)'}. Check WhatsApp and the function logs.`);
+    } catch (e) {
+      logger.error('sendTestReportNow failed', e);
+      res.status(500).send(`Failed: ${e.message || e}`);
+    }
+  },
 );
