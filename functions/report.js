@@ -1,9 +1,10 @@
 /**
  * AJKO — twice-daily WhatsApp ORDER REPORT to the admin phone(s).  [ADDITIVE]
  *
- * Isolated module (same pattern as sarvam.js / plivo.js). Registers TWO new
+ * Isolated module (same pattern as sarvam.js / plivo.js). Registers TWO
  * scheduled functions only — dailyOrderReport11am (11:00 IST) and
- * dailyOrderReport630pm (18:30 IST) — both of which build the SAME report.
+ * dailyOrderReport630pm (18:30 IST) — both of which build the SAME report and
+ * send it via the APPROVED 5-variable template `ajko_daily_order_report`.
  *
  * - Reuses the EXISTING WhatsApp Cloud API credentials (the same secrets used by
  *   the karigar reminders: WHATSAPP_TOKEN / WHATSAPP_PHONE_ID). They are only
@@ -25,23 +26,33 @@ const WA_SECRETS = [WHATSAPP_TOKEN, WHATSAPP_PHONE_ID];
 // Admin phone number(s) that receive the report. Any format — normalized to
 // 91XXXXXXXXXX. Leave empty to send to nobody (the function just logs and exits).
 const ADMIN_REPORT_NUMBERS = [
-  // 'XXXXXXXXXXXX',   // <-- replace with the admin WhatsApp number(s)
+  '919698200086', // Jaskirat
+  '919814178486', // Papa ji
 ];
 
-// The two people shown on the "Harpreet {{5}} · Rahul {{6}}" line. Matching is
-// case-insensitive against each history entry's `by` / `byName`.
-const REPORT_PEOPLE = [
-  { label: 'Harpreet', match: ['harpreet'] }, // fills {{5}}
-  { label: 'Rahul', match: ['rahul'] }, //     fills {{6}}
-];
-
-// The approved Meta template name (see the template text in the PR/report).
-const TEMPLATE_NAME = 'ajko_order_report';
+// The approved Meta template — Utility, English, 5 variables.
+const TEMPLATE_NAME = 'ajko_daily_order_report';
 // ==========================================================================
 
-// Follow-up stages (independent of the order pipeline), least → most advanced.
-const FU_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd'];
-const FU_DONE = 'ready_npd';
+// Follow-up stage model — mirrors src/utils/followups.js exactly so the report
+// agrees with the in-app stage boxes.
+const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
+const FU_STAGE_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd', 'order_fulfilled'];
+// Every stage shown in {{4}}, in display order (incl. the tracker-only ones).
+const STAGE_ROWS = [
+  ['new_order', 'New order'],
+  ['team_processed', 'Team processed'],
+  ['vendor_processed', 'Vendor processed'],
+  ['vendor_ready', 'Vendor ready'],
+  ['shop_ready', 'Shop ready'],
+  ['ready_npd', 'Ready NPD'],
+  ['order_fulfilled', 'Order fulfilled'],
+  ['pk_order', 'PK order'],
+  ['on_hold', 'On hold'],
+  ['customer_cancelled', 'Customer cancelled'],
+];
+const READY_NPD_LABEL = 'Ready NPD';
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 function normalizeWa(raw) {
   let d = String(raw || '').replace(/\D/g, '');
@@ -53,8 +64,9 @@ function normalizeWa(raw) {
 
 // IST formatters.
 const istYMD = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const istDate = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'long', year: 'numeric' }).format(d);
-const istTime = (d) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+const istDateShort = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' }).format(d); // "Mon 30 Nov"
+const istTime = (d) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })
+  .format(d).replace('AM', 'am').replace('PM', 'pm'); // "11:00 am"
 
 // Firestore Timestamp / number / Date / string → millis (or null).
 function tsMs(t) {
@@ -70,13 +82,32 @@ function tsMs(t) {
 // Mirror of the app's follow-up derivations (src/utils/followups.js).
 function deriveStatus(items) {
   const list = items || [];
-  return list.length && list.every((it) => it.stage === FU_DONE) ? 'complete' : 'open';
+  return list.length && list.every((it) => FU_TERMINAL.includes(it.stage)) ? 'complete' : 'open';
 }
 function repStage(items) {
-  const open = (items || []).filter((it) => it.stage !== FU_DONE);
-  if (!open.length) return FU_DONE;
-  return open.reduce((lo, it) => (FU_KEYS.indexOf(it.stage) < FU_KEYS.indexOf(lo) ? it.stage : lo), open[0].stage);
+  const list = items || [];
+  const open = list.filter((it) => !FU_TERMINAL.includes(it.stage));
+  const pool = open.length ? open : list;
+  if (!pool.length) return 'new_order';
+  // Least-advanced stage wins. Tracker-only stages (index -1) surface as the
+  // representative stage, exactly like the app's repStageOf.
+  return pool.reduce((lo, it) => (FU_STAGE_KEYS.indexOf(it.stage) < FU_STAGE_KEYS.indexOf(lo) ? it.stage : lo), pool[0].stage);
 }
+// A history entry is a "check" when it's a real Take Action (tagged source
+// 'action', or a legacy pre-tag action). AJKO/karigar syncs + deletes don't count.
+function isCheckEntry(h) {
+  return h.source === 'action' || (!h.source && h.action);
+}
+
+// Sort Jewel Cam numbers numerically where possible, then as text.
+function sortNums(arr) {
+  return arr.slice().sort((a, b) => {
+    const an = parseFloat(a); const bn = parseFloat(b);
+    if (!Number.isNaN(an) && !Number.isNaN(bn)) return an - bn;
+    return String(a).localeCompare(String(b));
+  });
+}
+const listLine = (label, nums) => `${label} (${nums.length}): ${nums.length ? sortNums(nums).join(', ') : '—'}`;
 
 // Minimal WhatsApp template sender — SAME Graph API + SAME credentials as the
 // reminders. Never throws; a failure only logs.
@@ -113,67 +144,113 @@ async function sendTemplate(toPhone, params) {
 async function buildAndSend() {
   const db = admin.firestore();
   const now = new Date();
+  const nowMs = now.getTime();
   const today = istYMD(now);
   const snap = await db.collection('orderFollowups').get();
 
-  const stageCount = { new_order: 0, team_processed: 0, vendor_processed: 0, vendor_ready: 0, shop_ready: 0 };
-  let openTotal = 0;
-  let checkedToday = 0;
-  const npdNumbers = [];
-  const personCounts = REPORT_PEOPLE.map(() => new Set()); // distinct orders each person logged today
+  const stageCount = {};
+  STAGE_ROWS.forEach(([k]) => { stageCount[k] = 0; });
+  let openTotal = 0; //      Y — open orders
+  let checkedTotal = 0; //   X — open orders checked today
+  const overdue = [];
+  const dueToday = [];
+  const untouched = [];
+  const doneToday = [];
+  const personOrders = new Map(); // actor display name → Set(orderId) actioned today
 
   snap.docs.forEach((d) => {
-    const f = d.data();
     if (d.id === '__config') return; // reserved config doc, not an order
+    const f = d.data();
     // Deleted/removed items are excluded so the report shows ACTUAL numbers.
     const items = (f.items || []).filter((it) => !it.removed && !it.deleted);
     if (!items.length) return; // fully deleted/removed order — skip entirely
     const status = deriveStatus(items);
     const num = f.jewelCamNumber || d.id;
+    const history = f.history || [];
 
-    if (status === 'complete') {
-      npdNumbers.push(num);
-    } else {
+    // {{4}} — every active order counts once, into its representative stage.
+    const rs = repStage(items);
+    if (stageCount[rs] != null) stageCount[rs] += 1;
+
+    // {{2}} — checked X of Y (open orders only) + per-person activity today.
+    const checkedToday = history.some((h) => {
+      const ms = tsMs(h.timestamp);
+      return ms && istYMD(new Date(ms)) === today && isCheckEntry(h);
+    });
+    if (status === 'open') {
       openTotal += 1;
-      const rs = repStage(items);
-      if (stageCount[rs] != null) stageCount[rs] += 1;
+      if (checkedToday) checkedTotal += 1;
+    }
+    // Per-person: distinct orders each member logged an ACTION on today.
+    history.forEach((h) => {
+      const ms = tsMs(h.timestamp);
+      if (!ms || istYMD(new Date(ms)) !== today || !isCheckEntry(h)) return;
+      const who = (h.byName && String(h.byName).trim()) || (h.by && String(h.by).trim()) || 'Unknown';
+      if (!personOrders.has(who)) personOrders.set(who, new Set());
+      personOrders.get(who).add(d.id);
+    });
+
+    // {{3}} — needs attention (OPEN orders only).
+    if (status === 'open') {
+      const dueMsList = items.map((it) => tsMs(it.dueDate)).filter((x) => x != null);
+      const dueMs = dueMsList.length ? Math.min(...dueMsList) : null;
+      if (dueMs != null) {
+        const dueYMD = istYMD(new Date(dueMs));
+        if (dueYMD < today) overdue.push(num);
+        else if (dueYMD === today) dueToday.push(num);
+      }
+      // Untouched = no history activity in the last 3+ days (fallback: open date).
+      const times = history.map((h) => tsMs(h.timestamp)).filter((x) => x != null);
+      const lastActivity = times.length ? Math.max(...times) : tsMs(f.createdAt);
+      if (lastActivity == null || (nowMs - lastActivity) >= THREE_DAYS_MS) untouched.push(num);
     }
 
-    // Actions logged TODAY (IST) on this order.
-    const todays = (f.history || []).filter((h) => {
-      const ms = tsMs(h.timestamp);
-      return ms && istYMD(new Date(ms)) === today;
-    });
-    if (status === 'open' && todays.length) checkedToday += 1;
-    todays.forEach((h) => {
-      const who = `${h.by || ''} ${h.byName || ''}`.toLowerCase();
-      REPORT_PEOPLE.forEach((p, i) => { if (p.match.some((m) => who.includes(m))) personCounts[i].add(d.id); });
-    });
+    // {{5}} — Done today: order completed to Ready NPD today.
+    if (status === 'complete') {
+      const npdHistToday = history.some((h) => {
+        const ms = tsMs(h.timestamp);
+        return ms && istYMD(new Date(ms)) === today
+          && String(h.stageChange || h.result || '').includes(READY_NPD_LABEL);
+      });
+      let reachedNpdToday = npdHistToday;
+      if (!reachedNpdToday) {
+        // AJKO-direct completion writes no history line. If the order has NO
+        // Ready-NPD history at all, fall back to the terminal item's check date.
+        const anyNpdHist = history.some((h) => String(h.stageChange || h.result || '').includes(READY_NPD_LABEL));
+        if (!anyNpdHist) {
+          const terminal = items.filter((it) => FU_TERMINAL.includes(it.stage));
+          const lc = terminal.map((it) => tsMs(it.lastCheckedDate)).filter((x) => x != null);
+          const when = lc.length ? Math.max(...lc) : null;
+          if (when != null && istYMD(new Date(when)) === today) reachedNpdToday = true;
+        }
+      }
+      if (reachedNpdToday) doneToday.push(num);
+    }
   });
 
-  // Order the Ready NPD list by numeric order number when possible.
-  npdNumbers.sort((a, b) => {
-    const an = parseFloat(a); const bn = parseFloat(b);
-    if (!Number.isNaN(an) && !Number.isNaN(bn)) return an - bn;
-    return String(a).localeCompare(String(b));
-  });
+  // ---- Assemble the 5 template variables -----------------------------------
+  const pct = openTotal ? Math.round((checkedTotal / openTotal) * 100) : 0;
+  const split = [...personOrders.entries()]
+    .map(([name, set]) => ({ name, n: set.size }))
+    .sort((a, b) => (b.n - a.n) || a.name.localeCompare(b.name))
+    .map((p) => `${p.name} ${p.n}`)
+    .join(' · ') || '—';
 
-  const params = [
-    istDate(now), //                      {{1}}  date
-    istTime(now), //                      {{2}}  time
-    String(checkedToday), //              {{3}}  checked today (open orders)
-    String(openTotal), //                 {{4}}  total open
-    String(personCounts[0].size), //      {{5}}  Harpreet count
-    String(personCounts[1].size), //      {{6}}  Rahul count
-    String(openTotal), //                 {{7}}  open total
-    String(stageCount.new_order), //      {{8}}  New order
-    String(stageCount.team_processed), // {{9}}  Team processed
-    String(stageCount.vendor_processed), //{{10}} Vendor processed
-    String(stageCount.vendor_ready), //   {{11}} Vendor ready
-    String(stageCount.shop_ready), //     {{12}} Shop ready
-    String(npdNumbers.length), //         {{13}} Ready NPD count
-    npdNumbers.length ? npdNumbers.join(', ') : '—', // {{14}} Ready NPD order numbers
-  ];
+  const v1 = `${istDateShort(now)} · ${istTime(now)}`;
+  const v2 = [
+    `Checked: ${checkedTotal} of ${openTotal} (${pct}%)`,
+    split,
+    `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
+  ].join('\n');
+  const v3 = [
+    listLine('Overdue', overdue),
+    listLine('Due today', dueToday),
+    listLine('Untouched 3+ days', untouched),
+  ].join('\n');
+  const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join('\n');
+  const v5 = `${doneToday.length} → ${doneToday.length ? sortNums(doneToday).join(', ') : '—'}`;
+
+  const params = [v1, v2, v3, v4, v5];
 
   const recipients = ADMIN_REPORT_NUMBERS.filter(Boolean);
   if (!recipients.length) {
@@ -181,7 +258,7 @@ async function buildAndSend() {
     return;
   }
   await Promise.all(recipients.map((n) => sendTemplate(n, params)));
-  logger.info(`dailyOrderReport sent to ${recipients.length} admin(s): open=${openTotal}, checked=${checkedToday}, npd=${npdNumbers.length}`);
+  logger.info(`dailyOrderReport sent to ${recipients.length} admin(s): checked=${checkedTotal}/${openTotal}, done=${doneToday.length}, overdue=${overdue.length}`);
 }
 
 // Two sends a day, both Asia/Kolkata (cron can't express 11:00 & 18:30 in one).
