@@ -127,7 +127,7 @@ const listLineCapped = (label, nums, maxShow) => `${label} (${nums.length}): ${n
 
 // Minimal WhatsApp template sender — SAME Graph API + SAME credentials as the
 // reminders. Never throws; a failure only logs.
-async function sendTemplate(toPhone, params) {
+async function sendTemplate(toPhone, params, templateName = TEMPLATE_NAME, langCode = 'en') {
   try {
     const to = normalizeWa(toPhone);
     if (!to) { logger.warn('report: invalid admin phone', toPhone); return; }
@@ -139,15 +139,12 @@ async function sendTemplate(toPhone, params) {
     let phoneId = String(WHATSAPP_PHONE_ID.value()).trim();
     const half = phoneId.slice(0, phoneId.length / 2);
     if (phoneId.length % 2 === 0 && half && half + half === phoneId) phoneId = half;
+    const template = { name: templateName, language: { code: langCode } };
+    if (parameters.length) template.components = [{ type: 'body', parameters }];
     const res = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${WHATSAPP_TOKEN.value()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'template',
-        template: { name: TEMPLATE_NAME, language: { code: 'en' }, components: [{ type: 'body', parameters }] },
-      }),
+      body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'template', template }),
     });
     // Log the FULL response so we can see wa_id (is it a real WhatsApp user?),
     // the message id, and any pricing/category note returned at accept time.
@@ -314,6 +311,16 @@ exports.sendTestReportNow = onRequest(
     const key = req.query.key || (req.body && req.body.key);
     if (key !== TEST_TRIGGER_KEY) {
       res.status(403).send('Forbidden — missing or wrong ?key=');
+      return;
+    }
+    // Diagnostic probe: ?probe=1 sends the built-in hello_world (Utility,
+    // pre-approved, no variables) to the admins. If hello_world ARRIVES but the
+    // report doesn't, the ajko_order_report_ (Marketing) template is the blocker
+    // — not the number, allow-list, or format.
+    if (req.query.probe) {
+      const nums = ADMIN_REPORT_NUMBERS.filter(Boolean);
+      await Promise.all(nums.map((n) => sendTemplate(n, [], 'hello_world', 'en_US')));
+      res.status(200).send(`hello_world probe fired → ${nums.join(', ')}. If THIS arrives but the report doesn't, the report's Marketing template is the blocker.`);
       return;
     }
     try {
