@@ -130,8 +130,9 @@ const listLineCapped = (label, nums, maxShow) => `${label} (${nums.length}): ${n
 // reminders. Never throws; a failure only logs.
 async function sendTemplate(toPhone, params, templateName = TEMPLATE_NAME, langCode = 'en') {
   try {
-    const to = normalizeWa(toPhone);
-    if (!to) { logger.warn('report: invalid admin phone', toPhone); return; }
+    const norm = normalizeWa(toPhone);
+    if (!norm) { logger.warn('report: invalid admin phone', toPhone); return; }
+    const to = `+${norm}`; // send E.164 WITH a leading + (ruling out format)
     const parameters = params.map((v) => ({
       type: 'text',
       text: (v === null || v === undefined || v === '') ? '—' : String(v),
