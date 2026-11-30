@@ -31,10 +31,9 @@ const ADMIN_REPORT_NUMBERS = [
   '919814178486', // Papa ji
 ];
 
-// The report template — must be UTILITY category (like the vendor reminders) so
-// WhatsApp actually delivers it. The old "ajko_order_report_" was Marketing and
-// got silently dropped. Create "ajko_order_report_util" as Utility, same body.
-const TEMPLATE_NAME = 'ajko_order_report_util';
+// The report template — plain UTILITY wording (like the vendor reminders) so
+// Meta keeps it Utility and delivers it. Create "ajko_order_status" as Utility.
+const TEMPLATE_NAME = 'ajko_order_status';
 
 // Simple shared key that guards the manual "send test report now" trigger, so a
 // stray hit on the public URL can't fire a report. Pass it as ?key=... in the
@@ -48,16 +47,16 @@ const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
 const FU_STAGE_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd', 'order_fulfilled'];
 // Every stage shown in {{4}}, in display order (incl. the tracker-only ones).
 const STAGE_ROWS = [
-  ['new_order', 'New order'],
-  ['team_processed', 'Team processed'],
-  ['vendor_processed', 'Vendor processed'],
-  ['vendor_ready', 'Vendor ready'],
-  ['shop_ready', 'Shop ready'],
-  ['ready_npd', 'Ready NPD'],
-  ['order_fulfilled', 'Order fulfilled'],
-  ['pk_order', 'PK order'],
-  ['on_hold', 'On hold'],
-  ['customer_cancelled', 'Customer cancelled'],
+  ['new_order', '🆕 New order'],
+  ['team_processed', '👥 Team processed'],
+  ['vendor_processed', '🧵 Vendor processed'],
+  ['vendor_ready', '📿 Vendor ready'],
+  ['shop_ready', '🏬 Shop ready'],
+  ['ready_npd', '💎 Ready NPD'],
+  ['order_fulfilled', '✅ Order fulfilled'],
+  ['pk_order', '📦 PK order'],
+  ['on_hold', '⏸️ On hold'],
+  ['customer_cancelled', '❌ Customer cancelled'],
 ];
 const READY_NPD_LABEL = 'Ready NPD';
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
@@ -264,23 +263,13 @@ async function buildAndSend() {
     split,
     `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
   ].join(' | ');
+  // {{3}} Needs attention — COUNTS only (no order-number lists). Also keeps the
+  // whole body safely under WhatsApp's 1024-char limit.
+  const v3 = `Overdue: ${overdue.length} | Due today: ${dueToday.length} | Untouched 3+ days: ${untouched.length}`;
+  // {{4}} All stages, each with an emoji + its count.
   const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join(' · ');
-  const v5 = `${doneToday.length} → ${doneToday.length ? numsCapped(doneToday, 25) : '—'}`;
-  const buildV3 = (cap) => [
-    listLineCapped('Overdue', overdue, cap),
-    listLineCapped('Due today', dueToday, cap),
-    listLineCapped('Untouched 3+ days', untouched, cap),
-  ].join(' | ');
-  // Shrink the attention lists until the combined params fit WhatsApp's budget
-  // (1024 total incl. the static template text — keep params well under that).
-  const PARAM_BUDGET = 720;
-  let cap = 25;
-  let v3 = buildV3(cap);
-  const fixedLen = () => v1.length + v2.length + v4.length + v5.length;
-  while (cap > 2 && (fixedLen() + v3.length) > PARAM_BUDGET) {
-    cap = Math.max(2, cap - 3);
-    v3 = buildV3(cap);
-  }
+  // {{5}} Ready NPD today — just the count.
+  const v5 = String(doneToday.length);
 
   const params = [v1, v2, v3, v4, v5];
 
