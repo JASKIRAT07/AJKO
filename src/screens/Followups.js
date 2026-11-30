@@ -103,8 +103,12 @@ export default function Followups() {
     activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
   )].sort((a, b) => a.localeCompare(b)), [activeFollowups]);
 
-  const openList = activeFollowups.filter((f) => f.status === 'open');
-  const checkedToday = openList.filter((f) => f.checkedToday).length;
+  // Today's set = still-open orders PLUS any order ACTIONED TODAY — including ones
+  // completed today to Ready NPD / fulfilled (their check must NOT be lost when
+  // the order flips to complete). Pre-today completed orders (no action today)
+  // are status 'complete' + checkedToday false, so they stay excluded.
+  const dailyList = activeFollowups.filter((f) => f.status === 'open' || f.checkedToday);
+  const checkedToday = dailyList.filter((f) => f.checkedToday).length;
 
   const list = useMemo(() => {
     let out = activeFollowups;
@@ -201,9 +205,9 @@ export default function Followups() {
         <div className="fu-progress-wrap">
           <div className="fu-progress-head">
             <span>Checked today</span>
-            <span><b>{checkedToday}</b> of {openList.length}</span>
+            <span><b>{checkedToday}</b> of {dailyList.length}</span>
           </div>
-          <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${openList.length ? (checkedToday / openList.length) * 100 : 0}%` }} /></div>
+          <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${dailyList.length ? (checkedToday / dailyList.length) * 100 : 0}%` }} /></div>
         </div>
 
 

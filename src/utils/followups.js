@@ -115,6 +115,26 @@ export function taskDueSoon(dueMs) {
   return dueMs <= end.getTime();
 }
 
+// A history entry is a real TAKE ACTION (source 'action', or a legacy untagged
+// action). AJKO/karigar stage syncs and deletes carry a source and never count.
+function isActionEntry(h) {
+  return h.source === 'action' || (!h.source && h.action);
+}
+
+// "Checked today" for an order. Based purely on whether an action was LOGGED
+// TODAY — independent of the stage the action moved the order to (Ready NPD /
+// fulfilled actions still count). Single-item: any action today. Multi-item:
+// every active item must have been actioned today (rule 5).
+function checkedTodayFor(f, activeItems) {
+  const items = activeItems || [];
+  if (!items.length) return false;
+  const todays = (f.history || []).filter((h) => isToday(h.timestamp) && isActionEntry(h));
+  if (!todays.length) return false;
+  if (items.length === 1) return true; // one item → any action today is enough
+  const actionedLetters = new Set(todays.map((h) => h.itemLetter).filter(Boolean));
+  return items.every((it) => actionedLetters.has(it.letter));
+}
+
 // Decorate a raw followup doc for display. New fields (tasks/nickname/urgent)
 // are read defensively so existing docs that predate them still render.
 export function decorateFollowup(f) {
@@ -134,12 +154,13 @@ export function decorateFollowup(f) {
     status,
     repStage: repStageOf(activeItems),
     dueMs: earliestDue(activeItems),
-    // "Checked today" = a TAKE ACTION was logged today (via the button). It's
-    // derived from the PERSISTED history, so it survives app restarts. Counts
-    // new tagged actions AND legacy take-actions (no source); AJKO/karigar stage
-    // syncs and deletes (which carry a source) never count.
-    checkedToday: (f.history || []).some((h) => isToday(h.timestamp)
-      && (h.source === 'action' || (!h.source && h.action))),
+    // "Checked today" = a real TAKE ACTION was logged today (via the button),
+    // derived from the PERSISTED history so it survives restarts. An action that
+    // moved an item to Ready NPD / fulfilled is STILL an action and still counts
+    // — the ending stage never suppresses the check. AJKO/karigar stage syncs and
+    // deletes carry a source and never count. Single-item: any action today.
+    // Multi-item: every active item must have been actioned today (rule 5).
+    checkedToday: checkedTodayFor(f, activeItems),
     tasks,
     openTasks,
     attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),

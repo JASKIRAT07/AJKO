@@ -189,13 +189,15 @@ async function buildAndSend() {
     const rs = repStage(items);
     if (stageCount[rs] != null) stageCount[rs] += 1;
 
-    // {{2}} — checked X of Y (open orders only) + per-person activity today.
+    // {{2}} — checked X of Y + per-person activity today. The daily set = open
+    // orders PLUS any order actioned today (incl. ones completed today to Ready
+    // NPD / fulfilled — the check must not be lost when the order flips complete).
     const checkedToday = history.some((h) => {
       const ms = tsMs(h.timestamp);
       return ms && istYMD(new Date(ms)) === today && isCheckEntry(h);
     });
-    if (status === 'open') {
-      openTotal += 1;
+    if (status === 'open' || checkedToday) {
+      openTotal += 1; // daily-set total
       if (checkedToday) checkedTotal += 1;
     }
     // Per-person: distinct orders each member logged an ACTION on today.
