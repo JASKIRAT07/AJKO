@@ -5,7 +5,8 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useChannels } from '../hooks/useCollections';
 import {
-  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, METAL_OPTIONS, whatsappMessage, countdownLabel,
+  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, METAL_OPTIONS, purityOptionsForMetal,
+  whatsappMessage, countdownLabel,
 } from '../utils/format';
 import {
   createOrder, updateOrder, getNextOrderNoPreview, addUserToChannel,
@@ -18,7 +19,7 @@ import { IcBack, IcImage, IcMic } from '../components/Icons';
 
 const blank = {
   storeOrderNo: '', itemName: '', weight: '', purity: '', look: '', type: '',
-  metal: '', size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
+  metal: '', diamondCarat: '', size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
   sampleTaken: false, dueDate: '', channelId: '',
 };
 
@@ -71,11 +72,38 @@ export default function CreateOrder() {
   }, [editing, id]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  // ---- metal-aware form -----------------------------------------------------
+  // The metal selector filters purity and which fields show. Gold / not-set keep
+  // the EXISTING behaviour exactly. Diamond limits purity to 18kt/14kt and adds
+  // a carat field. Silver narrows purity to "Silver" and hides look/finish+type.
+  const isDiamond = form.metal === 'Diamond';
+  const isSilver = form.metal === 'Silver';
+  const isGoldOrUnset = !isDiamond && !isSilver; // Gold or "Not set" → unchanged form
+  const metalPurityOptions = purityOptionsForMetal(form.metal);
+
+  // Changing metal updates fields live: drop a purity that no longer applies,
+  // and clear fields the new metal doesn't use. Never touches other state.
+  const onMetalChange = (v) => {
+    setForm((f) => {
+      const opts = purityOptionsForMetal(v);
+      const next = { ...f, metal: v };
+      if (f.purity && !opts.includes(f.purity)) next.purity = '';
+      if (v === 'Silver') { next.look = ''; next.type = ''; }
+      if (v !== 'Diamond') next.diamondCarat = '';
+      return next;
+    });
+    setCustomPurity(false);
+    if (v === 'Silver') setCustomLook(false);
+  };
+
   const preview = useMemo(() => whatsappMessage({ ...form, appOrderNo, images }), [form, appOrderNo, images]);
   // `type` is mandatory for NEW orders only — editing an older order that
-  // predates this field must not be blocked from saving.
-  const valid = form.storeOrderNo && form.itemName && form.weight && form.purity && form.look
-    && form.dueDate && form.channelId && (editing || form.type);
+  // predates this field must not be blocked from saving. Silver has no
+  // look/finish or type, so those are not required for a silver order.
+  const valid = form.storeOrderNo && form.itemName && form.weight && form.purity
+    && (isSilver || form.look)
+    && form.dueDate && form.channelId && (editing || isSilver || form.type);
 
   // Start a video's Cloudflare Stream upload in the BACKGROUND. The uid is known
   // immediately (attach on save even mid-upload); bytes stream with progress and
@@ -191,6 +219,7 @@ export default function CreateOrder() {
         look: form.look,
         type: form.type,
         metal: form.metal || '',
+        diamondCarat: form.diamondCarat || '',
         size: form.size,
         width: form.width,
         pieces: form.pieces,
@@ -296,26 +325,55 @@ export default function CreateOrder() {
             <input className="input" autoComplete="off" type="number" value={form.pieces} onChange={(e) => set('pieces', e.target.value)} placeholder="—" /></div>
         </div>
 
-        <DropdownField label="Purity" req options={PURITY_OPTIONS} value={form.purity} custom={customPurity}
-          onSelect={(v) => { if (v === '__custom') { setCustomPurity(true); set('purity', ''); } else { setCustomPurity(false); set('purity', v); } }}
-          onCustom={(v) => set('purity', v)} placeholder="e.g. 23kt" />
-
-        <DropdownField label="Look / finish" req options={LOOK_OPTIONS} value={form.look} custom={customLook}
-          onSelect={(v) => { if (v === '__custom') { setCustomLook(true); set('look', ''); } else { setCustomLook(false); set('look', v); } }}
-          onCustom={(v) => set('look', v)} placeholder="Custom finish" />
-
-        <div className="row-2">
-          <div className="field"><label>Type <span className="req">*</span></label>
-            <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
-              <option value="">Select type…</option>
-              {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        {isGoldOrUnset ? (
+          // Gold / not-set → existing purity dropdown (full options + custom), UNCHANGED.
+          <DropdownField label="Purity" req options={PURITY_OPTIONS} value={form.purity} custom={customPurity}
+            onSelect={(v) => { if (v === '__custom') { setCustomPurity(true); set('purity', ''); } else { setCustomPurity(false); set('purity', v); } }}
+            onCustom={(v) => set('purity', v)} placeholder="e.g. 23kt" />
+        ) : (
+          // Diamond → 18kt/14kt only. Silver → "Silver" only. No custom option.
+          <div className="field"><label>Purity <span className="req">*</span></label>
+            <select className="select" value={form.purity} onChange={(e) => set('purity', e.target.value)}>
+              <option value="">Select…</option>
+              {metalPurityOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+              {/* Keep an existing out-of-range value visible for older orders. */}
+              {form.purity && !metalPurityOptions.includes(form.purity) && <option value={form.purity}>{form.purity}</option>}
             </select></div>
+        )}
+
+        {isDiamond && (
+          <div className="field"><label>Diamond carat</label>
+            <input className="input" autoComplete="off" type="number" inputMode="decimal" step="0.01" min="0"
+              value={form.diamondCarat} onChange={(e) => set('diamondCarat', e.target.value)} placeholder="e.g. 0.50 ct / 50 pts" /></div>
+        )}
+
+        {!isSilver && (
+          <DropdownField label="Look / finish" req options={LOOK_OPTIONS} value={form.look} custom={customLook}
+            onSelect={(v) => { if (v === '__custom') { setCustomLook(true); set('look', ''); } else { setCustomLook(false); set('look', v); } }}
+            onCustom={(v) => set('look', v)} placeholder="Custom finish" />
+        )}
+
+        {isSilver ? (
+          // Silver → no "type" field. Metal selector stays (full width).
           <div className="field"><label>Metal</label>
-            <select className="select" value={form.metal} onChange={(e) => set('metal', e.target.value)}>
+            <select className="select" value={form.metal} onChange={(e) => onMetalChange(e.target.value)}>
               <option value="">Not set</option>
               {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select></div>
-        </div>
+        ) : (
+          <div className="row-2">
+            <div className="field"><label>Type <span className="req">*</span></label>
+              <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
+                <option value="">Select type…</option>
+                {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </select></div>
+            <div className="field"><label>Metal</label>
+              <select className="select" value={form.metal} onChange={(e) => onMetalChange(e.target.value)}>
+                <option value="">Not set</option>
+                {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select></div>
+          </div>
+        )}
 
         <div className="row-2">
           <div className="field"><label>Size</label><input className="input" autoComplete="off" value={form.size} onChange={(e) => set('size', e.target.value)} placeholder="—" /></div>

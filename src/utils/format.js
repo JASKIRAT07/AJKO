@@ -81,6 +81,17 @@ export const LOOK_OPTIONS = ['Antique', 'Golden', 'Patiala antique', 'Goldenish 
 // two are never confused (metal = a small labelled pill, not the stage strip).
 export const METAL_OPTIONS = ['Gold', 'Silver', 'Diamond'];
 
+// Purity narrows by metal. Gold (and "not set") keep the full PURITY_OPTIONS
+// above — UNCHANGED. Diamond is limited to 18kt/14kt; Silver has its own single
+// value. These only control WHICH options the form shows, never stored data.
+export const DIAMOND_PURITY_OPTIONS = ['18kt', '14kt'];
+export const SILVER_PURITY_OPTIONS = ['Silver'];
+export function purityOptionsForMetal(metal) {
+  if (metal === 'Diamond') return DIAMOND_PURITY_OPTIONS;
+  if (metal === 'Silver') return SILVER_PURITY_OPTIONS;
+  return PURITY_OPTIONS; // Gold or not-set → existing full list
+}
+
 // Order "Type" — stored as a stable key, shown with a friendly label.
 export const TYPE_OPTIONS = [
   { value: 'dandi', label: 'Dandi' },
