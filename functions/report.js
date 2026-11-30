@@ -35,7 +35,7 @@ const ADMIN_REPORT_NUMBERS = [
 
 // The report template — plain UTILITY wording (like the vendor reminders) so
 // Meta keeps it Utility and delivers it. Create "ajko_order_status" as Utility.
-const TEMPLATE_NAME = 'ajko_order_status';
+const TEMPLATE_NAME = 'ajko_order_message_status';
 
 // Simple shared key that guards the manual "send test report now" trigger, so a
 // stray hit on the public URL can't fire a report. Pass it as ?key=... in the
