@@ -47,18 +47,23 @@ const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
 const FU_STAGE_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd', 'order_fulfilled'];
 // Every stage shown in {{4}}, in display order (incl. the tracker-only ones).
 const STAGE_ROWS = [
-  ['new_order', '🆕 New order'],
-  ['team_processed', '👥 Team processed'],
-  ['vendor_processed', '🧵 Vendor processed'],
-  ['vendor_ready', '📿 Vendor ready'],
-  ['shop_ready', '🏬 Shop ready'],
-  ['ready_npd', '💎 Ready NPD'],
-  ['order_fulfilled', '✅ Order fulfilled'],
-  ['pk_order', '📦 PK order'],
-  ['on_hold', '⏸️ On hold'],
-  ['customer_cancelled', '❌ Customer cancelled'],
+  ['new_order', '🔵 New order'],
+  ['team_processed', '🟡 Team processed'],
+  ['vendor_processed', '🟣 Vendor processed'],
+  ['vendor_ready', '🟠 Vendor ready'],
+  ['shop_ready', '🩵 Shop ready'],
+  ['ready_npd', '🟢 Ready NPD'],
+  ['order_fulfilled', '🏆 Order fulfilled'],
+  ['pk_order', '🔷 PK order'],
+  ['on_hold', '⚫ On hold'],
+  ['customer_cancelled', '🔴 Customer cancelled'],
 ];
 const READY_NPD_LABEL = 'Ready NPD';
+const FULFILLED_LABEL = 'Order fulfilled';
+// U+2028 LINE SEPARATOR renders as a line break in WhatsApp but is NOT caught by
+// Meta's "no new-line/tab" param rule (which blocks \n \r \t) — lets each stage
+// sit on its own line inside a single template variable.
+const LINE = ' ';
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 function normalizeWa(raw) {
@@ -224,30 +229,29 @@ async function buildAndSend() {
       if (lastActivity == null || (nowMs - lastActivity) >= THREE_DAYS_MS) untouched.push(num);
     }
 
-    // {{5}} — Done today: order completed to Ready NPD today.
+    // {{4}} — Completed today: order reached Ready NPD OR Order fulfilled TODAY.
     if (status === 'complete') {
-      const npdHistToday = history.some((h) => {
+      const hitsTerminal = (h) => {
+        const sc = String(h.stageChange || h.result || '');
+        return sc.includes(READY_NPD_LABEL) || sc.includes(FULFILLED_LABEL);
+      };
+      let completedToday = history.some((h) => {
         const ms = tsMs(h.timestamp);
-        return ms && istYMD(new Date(ms)) === today
-          && String(h.stageChange || h.result || '').includes(READY_NPD_LABEL);
+        return ms && istYMD(new Date(ms)) === today && hitsTerminal(h);
       });
-      let reachedNpdToday = npdHistToday;
-      if (!reachedNpdToday) {
-        // AJKO-direct completion writes no history line. If the order has NO
-        // Ready-NPD history at all, fall back to the terminal item's check date.
-        const anyNpdHist = history.some((h) => String(h.stageChange || h.result || '').includes(READY_NPD_LABEL));
-        if (!anyNpdHist) {
-          const terminal = items.filter((it) => FU_TERMINAL.includes(it.stage));
-          const lc = terminal.map((it) => tsMs(it.lastCheckedDate)).filter((x) => x != null);
-          const when = lc.length ? Math.max(...lc) : null;
-          if (when != null && istYMD(new Date(when)) === today) reachedNpdToday = true;
-        }
+      if (!completedToday && !history.some(hitsTerminal)) {
+        // AJKO-direct completion writes no history line. Fall back to the
+        // terminal item's check date when there's NO terminal history at all.
+        const terminal = items.filter((it) => FU_TERMINAL.includes(it.stage));
+        const lc = terminal.map((it) => tsMs(it.lastCheckedDate)).filter((x) => x != null);
+        const when = lc.length ? Math.max(...lc) : null;
+        if (when != null && istYMD(new Date(when)) === today) completedToday = true;
       }
-      if (reachedNpdToday) doneToday.push(num);
+      if (completedToday) doneToday.push(num);
     }
   });
 
-  // ---- Assemble the 5 template variables -----------------------------------
+  // ---- Assemble the 4 template variables -----------------------------------
   const pct = openTotal ? Math.round((checkedTotal / openTotal) * 100) : 0;
   const split = [...personOrders.entries()]
     .map(([name, set]) => ({ name, n: set.size }))
@@ -255,25 +259,22 @@ async function buildAndSend() {
     .map((p) => `${p.name} ${p.n}`)
     .join(' · ') || '—';
 
-  // WhatsApp template VARIABLES cannot contain newlines/tabs (Meta err #132018),
-  // so each multi-line block is joined on " | " (sections) with "·" kept inside
-  // the team split and commas inside the number lists. The template body's own
-  // line breaks (between {{1}}..{{5}}) still render normally.
+  // {{1}} date + time.
   const v1 = `${istDateShort(now)} · ${istTime(now)}`;
+  // {{2}} work done — one line, sections split by " | " (no newlines in params).
   const v2 = [
     `Checked: ${checkedTotal} of ${openTotal} (${pct}%)`,
     split,
     `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
   ].join(' | ');
-  // {{3}} Needs attention — COUNTS only (no order-number lists). Also keeps the
-  // whole body safely under WhatsApp's 1024-char limit.
-  const v3 = `Overdue: ${overdue.length} | Due today: ${dueToday.length} | Untouched 3+ days: ${untouched.length}`;
-  // {{4}} All stages, each with an emoji + its count.
-  const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join(' · ');
-  // {{5}} Ready NPD today — just the count.
-  const v5 = String(doneToday.length);
+  // {{3}} orders by stage — EACH STAGE ON ITS OWN LINE (via U+2028), colour emoji
+  // + count, in the fixed display order.
+  const v3 = STAGE_ROWS.map(([k, label]) => `${label} · ${stageCount[k] || 0}`).join(LINE);
+  // {{4}} completed today — count + Jewel Cam numbers (Ready NPD OR fulfilled
+  // today). Numbers capped so the body stays under WhatsApp's 1024-char limit.
+  const v4 = `${doneToday.length} → ${doneToday.length ? numsCapped(doneToday, 25) : '—'}`;
 
-  const params = [v1, v2, v3, v4, v5];
+  const params = [v1, v2, v3, v4];
 
   const recipients = ADMIN_REPORT_NUMBERS.filter(Boolean);
   if (!recipients.length) {
