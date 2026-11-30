@@ -76,6 +76,11 @@ export const isDone = (stage) => DONE_STAGES.includes(stage);
 export const PURITY_OPTIONS = ['9kt', '10kt', '14kt', '18kt', '20kt', '22kt', '24kt'];
 export const LOOK_OPTIONS = ['Antique', 'Golden', 'Patiala antique', 'Goldenish antique'];
 
+// Metal of the piece — purely additive. Optional on every order/item; an order
+// with no metal set simply shows no metal badge. Kept separate from stage so the
+// two are never confused (metal = a small labelled pill, not the stage strip).
+export const METAL_OPTIONS = ['Gold', 'Silver', 'Diamond'];
+
 // Order "Type" — stored as a stable key, shown with a friendly label.
 export const TYPE_OPTIONS = [
   { value: 'dandi', label: 'Dandi' },

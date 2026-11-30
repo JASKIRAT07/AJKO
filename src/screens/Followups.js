@@ -10,6 +10,7 @@ import {
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
+import { METAL_OPTIONS } from '../utils/format';
 import { STAGE_COLORS } from '../utils/stageColors';
 import FollowupCard from '../components/FollowupCard';
 import BottomNav from '../components/BottomNav';
@@ -358,7 +359,7 @@ function MapGrid({ grid, byNum, onTile }) {
 function NewOrderModal({ onClose, assignee }) {
   const [form, setForm] = useState({
     jewelCamNumber: '', itemName: '', dueDate: '', stage: 'new_order',
-    nickname: '', channel: 'WhatsApp', supplierCode: '',
+    nickname: '', channel: 'WhatsApp', supplierCode: '', metal: '',
   });
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -391,10 +392,17 @@ function NewOrderModal({ onClose, assignee }) {
         <div className="field"><label>Due date <span className="req">*</span></label>
           <input className="input" autoComplete="off" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></div>
 
-        <div className="field"><label>Stage</label>
-          <select className="select" value={form.stage} onChange={(e) => set('stage', e.target.value)}>
-            {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </select></div>
+        <div className="row-2">
+          <div className="field"><label>Stage</label>
+            <select className="select" value={form.stage} onChange={(e) => set('stage', e.target.value)}>
+              {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select></div>
+          <div className="field"><label>Metal</label>
+            <select className="select" value={form.metal} onChange={(e) => set('metal', e.target.value)}>
+              <option value="">Not set</option>
+              {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select></div>
+        </div>
 
         {needsProc && (
           <div className="row-2">

@@ -8,7 +8,7 @@ import { setStage } from '../utils/actions';
 import { shareOrder } from '../utils/share';
 import { getStreamPlayback, streamThumbUrl } from '../utils/stream';
 import { stageGlowStyle } from '../utils/stageColors';
-import { UrgencyBadge, EditedBadge } from './Badges';
+import { UrgencyBadge, EditedBadge, MetalBadge } from './Badges';
 import StagePipeline from './StagePipeline';
 import MediaStrip from './MediaStrip';
 import { IcWhatsApp } from './Icons';
@@ -96,6 +96,7 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
         <div className="oc-name-row">
           {channelCode && <span className="chip spec-chip" style={{ fontWeight: 700 }}>💬 {channelCode}</span>}
           <span className="oc-name">{order.itemName}</span>
+          <MetalBadge metal={order.metal} small />
           {order.edited && <EditedBadge />}
         </div>
       </div>

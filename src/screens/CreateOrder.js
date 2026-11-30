@@ -5,7 +5,7 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useChannels } from '../hooks/useCollections';
 import {
-  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, whatsappMessage, countdownLabel,
+  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, METAL_OPTIONS, whatsappMessage, countdownLabel,
 } from '../utils/format';
 import {
   createOrder, updateOrder, getNextOrderNoPreview, addUserToChannel,
@@ -18,7 +18,7 @@ import { IcBack, IcImage, IcMic } from '../components/Icons';
 
 const blank = {
   storeOrderNo: '', itemName: '', weight: '', purity: '', look: '', type: '',
-  size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
+  metal: '', size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
   sampleTaken: false, dueDate: '', channelId: '',
 };
 
@@ -190,6 +190,7 @@ export default function CreateOrder() {
         purity: form.purity,
         look: form.look,
         type: form.type,
+        metal: form.metal || '',
         size: form.size,
         width: form.width,
         pieces: form.pieces,
@@ -303,11 +304,18 @@ export default function CreateOrder() {
           onSelect={(v) => { if (v === '__custom') { setCustomLook(true); set('look', ''); } else { setCustomLook(false); set('look', v); } }}
           onCustom={(v) => set('look', v)} placeholder="Custom finish" />
 
-        <div className="field"><label>Type <span className="req">*</span></label>
-          <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
-            <option value="">Select type…</option>
-            {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select></div>
+        <div className="row-2">
+          <div className="field"><label>Type <span className="req">*</span></label>
+            <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
+              <option value="">Select type…</option>
+              {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select></div>
+          <div className="field"><label>Metal</label>
+            <select className="select" value={form.metal} onChange={(e) => set('metal', e.target.value)}>
+              <option value="">Not set</option>
+              {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select></div>
+        </div>
 
         <div className="row-2">
           <div className="field"><label>Size</label><input className="input" autoComplete="off" value={form.size} onChange={(e) => set('size', e.target.value)} placeholder="—" /></div>

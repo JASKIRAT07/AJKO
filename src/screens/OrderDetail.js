@@ -10,7 +10,7 @@ import {
 import { setStage, deleteOrder } from '../utils/actions';
 import { getStreamPlayback } from '../utils/stream';
 import { shareOrder, prepareShareFiles } from '../utils/share';
-import { StageBadge, UrgencyBadge, EditedBadge } from '../components/Badges';
+import { StageBadge, UrgencyBadge, EditedBadge, MetalBadge } from '../components/Badges';
 import StagePipeline from '../components/StagePipeline';
 import MediaStrip from '../components/MediaStrip';
 import Loader from '../components/Loader';
@@ -99,8 +99,9 @@ export default function OrderDetail() {
             {channel && <span className="chip spec-chip" style={{ fontWeight: 700 }}>💬 {channel.code}</span>}
             <h2 style={{ margin: 0, fontSize: 20 }}>{order.itemName}</h2>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <StageBadge stage={order.stage} />
+            <MetalBadge metal={order.metal} />
             <UrgencyBadge urgency={urgency} />
             {order.edited && <EditedBadge />}
           </div>

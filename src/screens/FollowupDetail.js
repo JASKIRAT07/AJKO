@@ -12,6 +12,8 @@ import {
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
+import { MetalBadge } from '../components/Badges';
+import { METAL_OPTIONS } from '../utils/format';
 import { IcBack } from '../components/Icons';
 
 export default function FollowupDetail() {
@@ -26,7 +28,7 @@ export default function FollowupDetail() {
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(null); // itemLetter being acted on
   const [editing, setEditing] = useState(null); // manual itemLetter being edited
-  const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '' });
+  const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '', metal: '' });
   const [nick, setNick] = useState('');
 
   useEffect(() => {
@@ -86,6 +88,7 @@ export default function FollowupDetail() {
       channel: it.channel || 'WhatsApp',
       supplierCode: it.supplierCode || '',
       dueDate: typeof it.dueDate === 'number' ? new Date(it.dueDate).toISOString().slice(0, 10) : '',
+      metal: it.metal || '',
     });
   };
   const saveEdit = async (letter) => {
@@ -131,6 +134,7 @@ export default function FollowupDetail() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span className="fu-letter">{it.letter}</span>
                 <span style={{ flex: 1, fontWeight: 700, textDecoration: gone ? 'line-through' : 'none' }}>{it.name || (gone ? 'Deleted' : '')}</span>
+                {!gone && <MetalBadge metal={it.metal} small />}
                 {gone
                   ? <span className="badge" style={{ background: `${STAGE_COLORS.customer_cancelled}1a`, color: STAGE_COLORS.customer_cancelled }}><span className="dot" style={{ background: STAGE_COLORS.customer_cancelled }} /> {it.deleted ? 'Deleted' : 'Removed'}</span>
                   : <FuChip stageKey={it.stage} small />}
@@ -152,8 +156,15 @@ export default function FollowupDetail() {
                 <div className="card card-tight" style={{ marginTop: 8, background: 'var(--primary-soft)' }}>
                   <div className="field"><label>Item name</label>
                     <input className="input" autoComplete="off" value={edit.name} onChange={(e) => setEdit((x) => ({ ...x, name: e.target.value }))} placeholder="Tikka, Passa, Set…" /></div>
-                  <div className="field"><label>Due date</label>
-                    <input className="input" autoComplete="off" type="date" value={edit.dueDate} onChange={(e) => setEdit((x) => ({ ...x, dueDate: e.target.value }))} /></div>
+                  <div className="row-2">
+                    <div className="field"><label>Due date</label>
+                      <input className="input" autoComplete="off" type="date" value={edit.dueDate} onChange={(e) => setEdit((x) => ({ ...x, dueDate: e.target.value }))} /></div>
+                    <div className="field"><label>Metal</label>
+                      <select className="select" value={edit.metal} onChange={(e) => setEdit((x) => ({ ...x, metal: e.target.value }))}>
+                        <option value="">Not set</option>
+                        {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+                      </select></div>
+                  </div>
                   <div className="row-2">
                     <div className="field"><label>Where processed</label>
                       <select className="select" value={edit.channel} onChange={(e) => setEdit((x) => ({ ...x, channel: e.target.value }))}>

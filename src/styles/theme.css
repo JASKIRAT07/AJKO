@@ -861,6 +861,16 @@ body {
 .fu2-item { font-size: 15px; font-weight: 700; color: var(--ink); }
 .fu2-nick { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin-top: 2px; }
 .fu2-head-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+/* Metal pill (Gold / Silver / Diamond) — metallic, distinct from stage colours. */
+.metal-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 999px; font-weight: 800; font-size: 11px;
+  letter-spacing: .6px; line-height: 1; white-space: nowrap; vertical-align: middle;
+  border: 1px solid var(--metal-ring, rgba(0,0,0,.15)); box-shadow: 0 1px 2px rgba(0,0,0,.14);
+}
+.metal-badge.sm { padding: 3px 8px; font-size: 10px; letter-spacing: .4px; gap: 4px; }
+.metal-gem { font-size: .82em; opacity: .9; }
+
 .fu2-check { padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; white-space: nowrap; }
 .fu2-check.pending { background: #fee2e2; color: #dc2626; }
 .fu2-check.done { background: #dcfce7; color: #16a34a; }

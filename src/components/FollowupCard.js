@@ -6,6 +6,7 @@ import {
   fuStage, FU_ACTIONS, FU_STAGES, FU_CHANNELS, logAction, jewelCamId,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
+import { MetalBadge } from './Badges';
 
 // Small stage pill — used on sub-items and the detail view.
 export function FuChip({ stageKey, small }) {
@@ -163,6 +164,8 @@ function FollowupCard({ followup }) {
   }));
   // Item name(s) — shown in black just below the order number.
   const itemNamesLine = items.map((it) => it.name).filter(Boolean).join(', ') || '—';
+  // Distinct metals across this order's items (usually one) — shown as pills.
+  const metals = [...new Set(items.map((it) => it.metal).filter(Boolean))];
   // AO/SP (AJKO app details) shown below the stage strip, item-wise.
   const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
   const di = dueInfo(followup.dueMs);
@@ -180,6 +183,11 @@ function FollowupCard({ followup }) {
             {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           </div>
           <div className="fu2-itemname">{itemNamesLine}</div>
+          {metals.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
+              {metals.map((m) => <MetalBadge key={m} metal={m} small />)}
+            </div>
+          )}
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
         </div>
         <div className="fu2-head-r">

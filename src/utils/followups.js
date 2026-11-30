@@ -212,6 +212,7 @@ function orderToItem(order, letter, supplierCode) {
     stage: mapOrderStage(order.stage) || 'team_processed', // REAL stage mapped from the AJKO order
     channel: 'AJKO',
     supplierCode: supplierCode || '',
+    metal: order.metal || '',
     source: 'ajko',
     orderId: order.id,
     appOrderNo: order.appOrderNo || '',
@@ -302,7 +303,8 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
             const sc = supplierCodeOf(o.channelId);
             const due = ms(o.dueDate);
             const ao = o.appOrderNo || '';
-            if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao) {
+            const mt = o.metal || '';
+            if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao || (it.metal || '') !== mt) {
               changed = true;
               if (it.stage !== nextStage) { // only a stage move is worth a history line
                 const last = (o.stageHistory || []).slice(-1)[0] || {};
@@ -313,7 +315,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
                   source: 'ajko-sync', timestamp: Date.now(),
                 });
               }
-              return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao };
+              return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao, metal: mt };
             }
           }
         }
@@ -336,6 +338,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
             stage: mapOrderStage(o.stage) || 'team_processed',
             channel: 'AJKO',
             supplierCode: supplierCodeOf(o.channelId) || '',
+            metal: o.metal || '',
             source: 'ajko',
             orderId: o.id,
             appOrderNo: o.appOrderNo || '',
@@ -386,7 +389,7 @@ export function unopenedAjkoCount(orders, followups) {
 // Adds an item to the Jewel Cam order's follow-up doc (creating it if the
 // number is new). Every order open in Jewel Cam can live here.
 export async function addManualItem({
-  jewelCamNumber, itemName, dueDate, stage, channel, supplierCode, nickname, assignee,
+  jewelCamNumber, itemName, dueDate, stage, channel, supplierCode, metal, nickname, assignee,
 }) {
   const num = String(jewelCamNumber || '').trim();
   if (!num) throw new Error('Jewel Cam order number is required.');
@@ -409,6 +412,7 @@ export async function addManualItem({
     stage: st,
     channel: st === 'new_order' ? '' : (channel || 'Other'),
     supplierCode: st === 'new_order' ? '' : (supplierCode || ''),
+    metal: metal || '',
     source: 'manual',
     orderId: null,
     appOrderNo: '',
@@ -628,7 +632,7 @@ export async function markItemReadyNpdForOrder(order) {
 // (channel) and supplier/SP code. AJKO items are driven by the AJKO order, so
 // they are not editable here.
 export async function updateManualItem(followupId, itemLetter, {
-  name, channel, supplierCode, dueDate,
+  name, channel, supplierCode, dueDate, metal,
 }) {
   const ref = doc(db, 'orderFollowups', followupId);
   const snap = await getDoc(ref);
@@ -639,6 +643,7 @@ export async function updateManualItem(followupId, itemLetter, {
     if (name !== undefined) patch.name = name.trim();
     if (channel !== undefined) patch.channel = channel;
     if (supplierCode !== undefined) patch.supplierCode = supplierCode;
+    if (metal !== undefined) patch.metal = metal;
     if (dueDate !== undefined) patch.dueDate = dueDate ? new Date(dueDate).getTime() : null;
     return patch;
   });
