@@ -672,3 +672,9 @@ Object.assign(exports, require('./report'));
 // ---- 9. One-time metal backfill — isolated module ---------------------------
 // Registers backfillAjkoMetalGold only. Touches only the `orders` collection.
 Object.assign(exports, require('./backfill'));
+
+// ---- 10. Fulfilled-order auto-delete lifecycle — isolated module ------------
+// Registers autoDeleteFulfilled (daily, DRY-RUN until ARMED) + sweepFulfilledNow
+// (manual, dry-run unless ?commit=1). Hard-deletes orders fulfilled 7+ days,
+// leaving a bare tombstone. Reuses CF_STREAM_TOKEN; touches no other function.
+Object.assign(exports, require('./tombstone'));
