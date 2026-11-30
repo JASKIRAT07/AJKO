@@ -109,7 +109,8 @@ export default function CreateOrder() {
   // look/finish or type, so those are not required for a silver order.
   const valid = form.storeOrderNo && form.itemName && form.weight && form.purity
     && (isSilver || form.look)
-    && form.dueDate && form.channelId && (editing || isSilver || form.type);
+    && form.dueDate && form.channelId && (editing || isSilver || form.type)
+    && (editing || form.metal); // metal is compulsory on new orders
 
   // Start a video's Cloudflare Stream upload in the BACKGROUND. The uid is known
   // immediately (attach on save even mid-upload); bytes stream with progress and
@@ -317,7 +318,7 @@ export default function CreateOrder() {
         {/* Metal — the order starts here. Coloured segmented bar; picking one
             tints the whole form with that metal's accent. */}
         <div className="field">
-          <label>Metal</label>
+          <label>Metal <span className="req">*</span></label>
           <MetalBar value={form.metal} onChange={onMetalChange} />
         </div>
 

@@ -372,8 +372,9 @@ function NewOrderModal({ onClose, assignee }) {
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const needsProc = form.stage !== 'new_order';
-  // Only the order number + due date are required; the rest is optional.
-  const valid = form.jewelCamNumber.trim() && form.dueDate
+  // Order number, due date, and METAL are required; supplier/where-processed
+  // only when past New order.
+  const valid = form.jewelCamNumber.trim() && form.dueDate && form.metal
     && (!needsProc || (form.supplierCode.trim() && form.channel.trim()));
 
   const save = async () => {
@@ -404,7 +405,7 @@ function NewOrderModal({ onClose, assignee }) {
           <select className="select" value={form.stage} onChange={(e) => set('stage', e.target.value)}>
             {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select></div>
-        <div className="field"><label>Metal (optional)</label>
+        <div className="field"><label>Metal <span className="req">*</span></label>
           <MetalBar value={form.metal} onChange={(v) => set('metal', v)} />
         </div>
 
