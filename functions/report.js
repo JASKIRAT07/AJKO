@@ -115,6 +115,15 @@ function sortNums(arr) {
   });
 }
 const listLine = (label, nums) => `${label} (${nums.length}): ${nums.length ? sortNums(nums).join(', ') : '—'}`;
+// WhatsApp caps the WHOLE template body (static text + all params) at 1024
+// chars, so long number lists must be trimmed. The COUNT is always shown; the
+// numbers are capped with "…+X more".
+function numsCapped(nums, maxShow) {
+  const sorted = sortNums(nums);
+  if (sorted.length <= maxShow) return sorted.join(', ');
+  return `${sorted.slice(0, maxShow).join(', ')} …+${sorted.length - maxShow} more`;
+}
+const listLineCapped = (label, nums, maxShow) => `${label} (${nums.length}): ${nums.length ? numsCapped(nums, maxShow) : '—'}`;
 
 // Minimal WhatsApp template sender — SAME Graph API + SAME credentials as the
 // reminders. Never throws; a failure only logs.
@@ -253,13 +262,23 @@ async function buildAndSend() {
     split,
     `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
   ].join(' | ');
-  const v3 = [
-    listLine('Overdue', overdue),
-    listLine('Due today', dueToday),
-    listLine('Untouched 3+ days', untouched),
-  ].join(' | ');
   const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join(' · ');
-  const v5 = `${doneToday.length} → ${doneToday.length ? sortNums(doneToday).join(', ') : '—'}`;
+  const v5 = `${doneToday.length} → ${doneToday.length ? numsCapped(doneToday, 25) : '—'}`;
+  const buildV3 = (cap) => [
+    listLineCapped('Overdue', overdue, cap),
+    listLineCapped('Due today', dueToday, cap),
+    listLineCapped('Untouched 3+ days', untouched, cap),
+  ].join(' | ');
+  // Shrink the attention lists until the combined params fit WhatsApp's budget
+  // (1024 total incl. the static template text — keep params well under that).
+  const PARAM_BUDGET = 720;
+  let cap = 25;
+  let v3 = buildV3(cap);
+  const fixedLen = () => v1.length + v2.length + v4.length + v5.length;
+  while (cap > 2 && (fixedLen() + v3.length) > PARAM_BUDGET) {
+    cap = Math.max(2, cap - 3);
+    v3 = buildV3(cap);
+  }
 
   const params = [v1, v2, v3, v4, v5];
 
