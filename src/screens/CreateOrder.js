@@ -23,6 +23,14 @@ const blank = {
   sampleTaken: false, dueDate: '', channelId: '',
 };
 
+// Metal colours for the top segmented bar + the live form accent. `color` is the
+// metal's brand colour, `dark` a readable text tone, `soft` a light tint.
+const METAL_UI = {
+  Gold: { color: '#C9A227', dark: '#8f6f12', soft: '#FBF4DE' },
+  Silver: { color: '#9AA3AD', dark: '#5f6a75', soft: '#F1F3F5' },
+  Diamond: { color: '#6FB6E8', dark: '#2E86C1', soft: '#EAF5FD' },
+};
+
 export default function CreateOrder() {
   const { id } = useParams();
   const editing = Boolean(id);
@@ -81,6 +89,10 @@ export default function CreateOrder() {
   const isSilver = form.metal === 'Silver';
   const isGoldOrUnset = !isDiamond && !isSilver; // Gold or "Not set" → unchanged form
   const metalPurityOptions = purityOptionsForMetal(form.metal);
+  // When a metal is picked, tint the whole form by overriding the --primary
+  // family for this view only (buttons, focus rings, req marks, section titles).
+  const acc = METAL_UI[form.metal];
+  const accentVars = acc ? { '--primary': acc.color, '--primary-dark': acc.dark, '--primary-soft': acc.soft } : undefined;
 
   // Changing metal updates fields live: drop a purity that no longer applies,
   // and clear fields the new metal doesn't use. Never touches other state.
@@ -288,7 +300,7 @@ export default function CreateOrder() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={accentVars}>
       <div className="topbar">
         <button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button>
         <h1>{editing ? 'Edit order' : 'New order'}</h1>
@@ -307,6 +319,27 @@ export default function CreateOrder() {
             {isAdmin && <button className="btn btn-primary" style={{ marginTop: 10 }} onClick={() => nav('/members')}>Go to Members</button>}
           </div>
         )}
+
+        {/* Metal — the order starts here. Coloured segmented bar; picking one
+            tints the whole form with that metal's accent. */}
+        <div className="field">
+          <label>Metal</label>
+          <div className="metal-bar">
+            {METAL_OPTIONS.map((m) => {
+              const c = METAL_UI[m];
+              const on = form.metal === m;
+              return (
+                <button key={m} type="button" className={`metal-seg ${on ? 'on' : ''}`}
+                  style={on
+                    ? { background: c.color, borderColor: c.color, color: '#fff', boxShadow: `0 6px 16px -6px ${c.color}` }
+                    : { borderColor: `${c.color}80`, color: c.dark }}
+                  onClick={() => onMetalChange(on ? '' : m)}>
+                  <span className="metal-seg-dot" style={{ background: on ? '#fff' : c.color }} />{m}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="row-2">
           <div className="field"><label>Store order no. <span className="req">*</span></label>
@@ -353,26 +386,13 @@ export default function CreateOrder() {
             onCustom={(v) => set('look', v)} placeholder="Custom finish" />
         )}
 
-        {isSilver ? (
-          // Silver → no "type" field. Metal selector stays (full width).
-          <div className="field"><label>Metal</label>
-            <select className="select" value={form.metal} onChange={(e) => onMetalChange(e.target.value)}>
-              <option value="">Not set</option>
-              {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
+        {/* Metal lives in the top bar now. Type applies to gold/diamond only. */}
+        {!isSilver && (
+          <div className="field"><label>Type <span className="req">*</span></label>
+            <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
+              <option value="">Select type…</option>
+              {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select></div>
-        ) : (
-          <div className="row-2">
-            <div className="field"><label>Type <span className="req">*</span></label>
-              <select className="select" value={form.type} onChange={(e) => set('type', e.target.value)}>
-                <option value="">Select type…</option>
-                {TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select></div>
-            <div className="field"><label>Metal</label>
-              <select className="select" value={form.metal} onChange={(e) => onMetalChange(e.target.value)}>
-                <option value="">Not set</option>
-                {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select></div>
-          </div>
         )}
 
         <div className="row-2">

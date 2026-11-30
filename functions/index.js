@@ -668,3 +668,7 @@ Object.assign(exports, require('./plivo'));
 // Registers NEW functions only (dailyOrderReport11am, dailyOrderReport630pm).
 // Reuses the existing WhatsApp credentials; no existing function is touched.
 Object.assign(exports, require('./report'));
+
+// ---- 9. One-time metal backfill — isolated module ---------------------------
+// Registers backfillAjkoMetalGold only. Touches only the `orders` collection.
+Object.assign(exports, require('./backfill'));
