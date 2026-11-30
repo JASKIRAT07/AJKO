@@ -243,18 +243,22 @@ async function buildAndSend() {
     .map((p) => `${p.name} ${p.n}`)
     .join(' · ') || '—';
 
+  // WhatsApp template VARIABLES cannot contain newlines/tabs (Meta err #132018),
+  // so each multi-line block is joined on " | " (sections) with "·" kept inside
+  // the team split and commas inside the number lists. The template body's own
+  // line breaks (between {{1}}..{{5}}) still render normally.
   const v1 = `${istDateShort(now)} · ${istTime(now)}`;
   const v2 = [
     `Checked: ${checkedTotal} of ${openTotal} (${pct}%)`,
     split,
     `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
-  ].join('\n');
+  ].join(' | ');
   const v3 = [
     listLine('Overdue', overdue),
     listLine('Due today', dueToday),
     listLine('Untouched 3+ days', untouched),
-  ].join('\n');
-  const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join('\n');
+  ].join(' | ');
+  const v4 = STAGE_ROWS.map(([k, label]) => `${label}: ${stageCount[k] || 0}`).join(' · ');
   const v5 = `${doneToday.length} → ${doneToday.length ? sortNums(doneToday).join(', ') : '—'}`;
 
   const params = [v1, v2, v3, v4, v5];
