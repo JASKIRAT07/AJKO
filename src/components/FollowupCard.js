@@ -156,18 +156,19 @@ function FollowupCard({ followup }) {
   const stageColor = stage.color;
   const checked = followup.checkedToday;
   // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
+  // The metal badge rides at the END of each item's own line (item-wise).
   const itemLines = items.map((it) => ({
     letter: it.letter,
+    metal: it.metal,
     text: (it.source === 'ajko'
       ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
       : [it.channel, it.supplierCode].filter(Boolean).join(' · ')) || '—',
   }));
   // Item name(s) — shown in black just below the order number.
   const itemNamesLine = items.map((it) => it.name).filter(Boolean).join(', ') || '—';
-  // Distinct metals across this order's items (usually one) — shown as pills.
-  const metals = [...new Set(items.map((it) => it.metal).filter(Boolean))];
   // AO/SP (AJKO app details) shown below the stage strip, item-wise.
   const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
+  const singleMetal = items[0] ? items[0].metal : '';
   const di = dueInfo(followup.dueMs);
   const openTasks = followup.openTasks || [];
 
@@ -183,11 +184,6 @@ function FollowupCard({ followup }) {
             {followup.urgent && <span className="fu-urgent-tag">★ Urgent</span>}
           </div>
           <div className="fu2-itemname">{itemNamesLine}</div>
-          {metals.length > 0 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
-              {metals.map((m) => <MetalBadge key={m} metal={m} small />)}
-            </div>
-          )}
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
         </div>
         <div className="fu2-head-r">
@@ -213,11 +209,17 @@ function FollowupCard({ followup }) {
         {multi ? (
           <div className="fu2-itemlines">
             {itemLines.map((il) => (
-              <div key={il.letter} className="fu2-itemline"><span className="fu2-itemtag">Item {il.letter}</span> <span className="fu2-ao">{il.text}</span></div>
+              <div key={il.letter} className="fu2-itemline" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span className="fu2-itemtag">Item {il.letter}</span> <span className="fu2-ao">{il.text}</span>
+                {il.metal && <MetalBadge metal={il.metal} small />}
+              </div>
             ))}
           </div>
         ) : (
-          <span className="fu2-ao">{singleAoSp}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span className="fu2-ao">{singleAoSp}</span>
+            {singleMetal && <MetalBadge metal={singleMetal} small />}
+          </span>
         )}
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
         <button className="btn fu2-open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
