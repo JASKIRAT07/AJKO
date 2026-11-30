@@ -10,8 +10,8 @@ import {
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
 } from '../utils/followups';
-import { METAL_OPTIONS } from '../utils/format';
 import { STAGE_COLORS } from '../utils/stageColors';
+import { MetalBar, MetalFilter } from '../components/MetalControls';
 import FollowupCard from '../components/FollowupCard';
 import BottomNav from '../components/BottomNav';
 import { IcSearch, IcPlus } from '../components/Icons';
@@ -89,13 +89,14 @@ export default function Followups() {
   const [sort, setSort] = useState(s0.sort || 'latest');
   const [urgentOnly, setUrgentOnly] = useState(!!s0.urgentOnly);
   const [vendorFilter, setVendorFilter] = useState(s0.vendorFilter || '');
+  const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({ mode, view, stageKey, search, sort, urgentOnly, vendorFilter }));
+      sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({ mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter]);
 
   // Distinct vendors/suppliers across active items (for the vendor filter).
   const vendors = useMemo(() => [...new Set(
@@ -109,6 +110,7 @@ export default function Followups() {
     let out = activeFollowups;
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
+    if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
     if (stageKey) out = out.filter((f) => f.repStage === stageKey);
     if (view === 'pending') out = out.filter((f) => f.status === 'open' && (!f.checkedToday || f.attention));
     if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
@@ -137,7 +139,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -244,6 +246,12 @@ export default function Followups() {
                     style={stageKey === s.key ? { background: s.color, borderColor: s.color, color: '#fff' } : {}}
                     onClick={() => setStageKey(stageKey === s.key ? '' : s.key)}>{s.label}</button>
                 ))}
+              </div>
+
+              {/* Metal filter */}
+              <div className="fu-filter-block">
+                <div className="fu-filter-label">Metal</div>
+                <MetalFilter value={metalFilter} onChange={setMetalFilter} />
               </div>
 
               {/* Vendor-wise filter */}
@@ -392,16 +400,12 @@ function NewOrderModal({ onClose, assignee }) {
         <div className="field"><label>Due date <span className="req">*</span></label>
           <input className="input" autoComplete="off" type="date" value={form.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></div>
 
-        <div className="row-2">
-          <div className="field"><label>Stage</label>
-            <select className="select" value={form.stage} onChange={(e) => set('stage', e.target.value)}>
-              {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-            </select></div>
-          <div className="field"><label>Metal</label>
-            <select className="select" value={form.metal} onChange={(e) => set('metal', e.target.value)}>
-              <option value="">Not set</option>
-              {METAL_OPTIONS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select></div>
+        <div className="field"><label>Stage</label>
+          <select className="select" value={form.stage} onChange={(e) => set('stage', e.target.value)}>
+            {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          </select></div>
+        <div className="field"><label>Metal (optional)</label>
+          <MetalBar value={form.metal} onChange={(v) => set('metal', v)} />
         </div>
 
         {needsProc && (

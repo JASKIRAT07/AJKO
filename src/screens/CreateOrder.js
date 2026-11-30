@@ -5,7 +5,7 @@ import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { useChannels } from '../hooks/useCollections';
 import {
-  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, METAL_OPTIONS, purityOptionsForMetal,
+  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, purityOptionsForMetal,
   whatsappMessage, countdownLabel,
 } from '../utils/format';
 import {
@@ -15,6 +15,7 @@ import { uploadFile, supportedAudioMime } from '../utils/upload';
 import { uploadAndConvertVoice } from '../utils/voice';
 import { beginStreamUpload } from '../utils/videoUpload';
 import VideoRecorder from '../components/VideoRecorder';
+import { MetalBar, METAL_UI } from '../components/MetalControls';
 import { IcBack, IcImage, IcMic } from '../components/Icons';
 
 const blank = {
@@ -23,13 +24,6 @@ const blank = {
   sampleTaken: false, dueDate: '', channelId: '',
 };
 
-// Metal colours for the top segmented bar + the live form accent. `color` is the
-// metal's brand colour, `dark` a readable text tone, `soft` a light tint.
-const METAL_UI = {
-  Gold: { color: '#C9A227', dark: '#8f6f12', soft: '#FBF4DE' },
-  Silver: { color: '#9AA3AD', dark: '#5f6a75', soft: '#F1F3F5' },
-  Diamond: { color: '#6FB6E8', dark: '#2E86C1', soft: '#EAF5FD' },
-};
 
 export default function CreateOrder() {
   const { id } = useParams();
@@ -324,21 +318,7 @@ export default function CreateOrder() {
             tints the whole form with that metal's accent. */}
         <div className="field">
           <label>Metal</label>
-          <div className="metal-bar">
-            {METAL_OPTIONS.map((m) => {
-              const c = METAL_UI[m];
-              const on = form.metal === m;
-              return (
-                <button key={m} type="button" className={`metal-seg ${on ? 'on' : ''}`}
-                  style={on
-                    ? { background: c.color, borderColor: c.color, color: '#fff', boxShadow: `0 6px 16px -6px ${c.color}` }
-                    : { borderColor: `${c.color}80`, color: c.dark }}
-                  onClick={() => onMetalChange(on ? '' : m)}>
-                  <span className="metal-seg-dot" style={{ background: on ? '#fff' : c.color }} />{m}
-                </button>
-              );
-            })}
-          </div>
+          <MetalBar value={form.metal} onChange={onMetalChange} />
         </div>
 
         <div className="row-2">

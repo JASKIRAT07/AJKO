@@ -872,6 +872,14 @@ body {
 .metal-seg:active { transform: scale(.97); }
 .metal-seg-dot { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; }
 
+/* Compact metal FILTER chips (home + tracker). */
+.metal-filter { gap: 7px; }
+.metal-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1.5px solid; background: var(--card); font-weight: 700;
+}
+.metal-chip-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+
 /* Metal pill (Gold / Silver / Diamond) — metallic, distinct from stage colours. */
 .metal-badge {
   display: inline-flex; align-items: center; gap: 5px;

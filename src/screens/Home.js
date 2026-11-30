@@ -5,6 +5,7 @@ import { useOrders, useUsersOnce, useChannels, useCalls, decorateOrders } from '
 import { initials } from '../utils/format';
 import { RoleBadge } from '../components/Badges';
 import OrderCard from '../components/OrderCard';
+import { MetalFilter } from '../components/MetalControls';
 import GreetingMascot from '../components/GreetingMascot';
 import BottomNav from '../components/BottomNav';
 import { IcSearch, IcBell, IcPlus, IcDiamond } from '../components/Icons';
@@ -33,10 +34,12 @@ function DashboardHome() {
   // an order) lands on the same channel, not reset to "All channels".
   const [channelFilter, setChannelFilter] = useState(() => sessionStorage.getItem('ajko_dash_channel') || 'all');
   useEffect(() => { sessionStorage.setItem('ajko_dash_channel', channelFilter); }, [channelFilter]);
+  const [metalFilter, setMetalFilter] = useState(() => sessionStorage.getItem('ajko_dash_metal') || '');
+  useEffect(() => { sessionStorage.setItem('ajko_dash_metal', metalFilter); }, [metalFilter]);
 
   // Render only a page of cards at a time; resets when the channel changes.
   const [shown, setShown] = useState(20);
-  useEffect(() => { setShown(20); }, [channelFilter]);
+  useEffect(() => { setShown(20); }, [channelFilter, metalFilter]);
 
   // Left-side channel-search entry point (an additional way to jump to a channel;
   // reuses the existing setChannelFilter — no selection-logic change).
@@ -67,7 +70,8 @@ function DashboardHome() {
     bar.scrollLeft = Math.max(0, bar.scrollLeft + delta);
   }, [channelFilter, channels.length]);
 
-  const filtered = orders.filter((o) => (channelFilter === 'all' || o.channelId === channelFilter));
+  const filtered = orders.filter((o) => (channelFilter === 'all' || o.channelId === channelFilter)
+    && (!metalFilter || o.metal === metalFilter));
 
   return (
     <div className="app-shell">
@@ -95,7 +99,12 @@ function DashboardHome() {
           <RoleBadge role={profile.role} />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16 }}>
+        {/* Metal filter — above the channel filter */}
+        <div style={{ marginTop: 16 }}>
+          <MetalFilter value={metalFilter} onChange={setMetalFilter} />
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
           <button className="icon-btn" style={{ flexShrink: 0 }} aria-label="Search channels" onClick={() => { setChanQuery(''); setChanSearch(true); }}><IcSearch size={18} /></button>
           <div className="pill-row channel-bar" style={{ flex: 1 }} ref={channelBarRef}>
             <button className={`chip ${channelFilter === 'all' ? 'chip-active' : ''}`} onClick={() => selectChannel('all')}>All channels</button>
