@@ -149,8 +149,11 @@ async function sendTemplate(toPhone, params) {
         template: { name: TEMPLATE_NAME, language: { code: 'en' }, components: [{ type: 'body', parameters }] },
       }),
     });
-    if (!res.ok) { const t = await res.text().catch(() => ''); logger.error(`report WA HTTP ${res.status}`, t); }
-    else logger.info(`report WA → ${to}`);
+    // Log the FULL response so we can see wa_id (is it a real WhatsApp user?),
+    // the message id, and any pricing/category note returned at accept time.
+    const bodyText = await res.text().catch(() => '');
+    if (!res.ok) logger.error(`report WA HTTP ${res.status} → ${to}`, bodyText);
+    else logger.info(`report WA OK → ${to} ${bodyText}`);
   } catch (e) {
     logger.error('report WA error', e);
   }
@@ -322,3 +325,32 @@ exports.sendTestReportNow = onRequest(
     }
   },
 );
+
+// WhatsApp DELIVERY-STATUS webhook — the only way to see the REAL reason a
+// message fails to deliver (the send API only returns "accepted"). Meta pushes
+// sent/delivered/read/FAILED here; a failure carries the exact error code+title.
+// GET = Meta's verification handshake; POST = status events (we just log them).
+const STATUS_WEBHOOK_VERIFY_TOKEN = 'ajko-wa-status-7f3k9q2x';
+exports.whatsappStatusWebhook = onRequest(async (req, res) => {
+  if (req.method === 'GET') {
+    const ok = req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === STATUS_WEBHOOK_VERIFY_TOKEN;
+    if (ok) res.status(200).send(String(req.query['hub.challenge'] || ''));
+    else res.status(403).send('verify token mismatch');
+    return;
+  }
+  try {
+    const entries = (req.body && req.body.entry) || [];
+    entries.forEach((e) => (e.changes || []).forEach((c) => {
+      const v = c.value || {};
+      (v.statuses || []).forEach((s) => {
+        const errs = (s.errors || [])
+          .map((x) => `code=${x.code} "${x.title || ''}" ${(x.error_data && x.error_data.details) || x.message || ''}`)
+          .join(' | ');
+        logger.info(`WA STATUS → ${s.recipient_id}: ${s.status}${errs ? ` | FAIL: ${errs}` : ''} (msg ${s.id})`);
+      });
+    }));
+  } catch (e) {
+    logger.error('whatsappStatusWebhook parse error', e);
+  }
+  res.status(200).send('OK'); // always ack
+});
