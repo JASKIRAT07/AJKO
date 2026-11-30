@@ -4,7 +4,9 @@
  * Isolated module (same pattern as sarvam.js / plivo.js). Registers TWO
  * scheduled functions only — dailyOrderReport11am (11:00 IST) and
  * dailyOrderReport630pm (18:30 IST) — both of which build the SAME report and
- * send it via the APPROVED 5-variable template `ajko_daily_order_report`.
+ * send it via the APPROVED 13-variable template `ajko_order_status`. The stage
+ * labels + emojis live in the STATIC template body (one line each); only the
+ * counts/values are sent as variables, so every stage sits on its own line.
  *
  * - Reuses the EXISTING WhatsApp Cloud API credentials (the same secrets used by
  *   the karigar reminders: WHATSAPP_TOKEN / WHATSAPP_PHONE_ID). They are only
@@ -45,7 +47,10 @@ const TEST_TRIGGER_KEY = 'ajko-report-7f3k9q2x';
 // agrees with the in-app stage boxes.
 const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
 const FU_STAGE_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd', 'order_fulfilled'];
-// Every stage shown in {{4}}, in display order (incl. the tracker-only ones).
+// Orders-by-stage rows, in display order (incl. the tracker-only ones). The
+// emoji + label for each row lives in the STATIC template body — one line each —
+// and ONLY the count is sent as a variable, in THIS order ({{4}}…{{13}}). The
+// labels below must match the template body exactly.
 const STAGE_ROWS = [
   ['new_order', '🔵 New order'],
   ['team_processed', '🟡 Team processed'],
@@ -58,13 +63,6 @@ const STAGE_ROWS = [
   ['on_hold', '⚫ On hold'],
   ['customer_cancelled', '🔴 Customer cancelled'],
 ];
-const READY_NPD_LABEL = 'Ready NPD';
-const FULFILLED_LABEL = 'Order fulfilled';
-// U+2028 LINE SEPARATOR renders as a line break in WhatsApp but is NOT caught by
-// Meta's "no new-line/tab" param rule (which blocks \n \r \t) — lets each stage
-// sit on its own line inside a single template variable.
-const LINE = ' ';
-const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 function normalizeWa(raw) {
   let d = String(raw || '').replace(/\D/g, '');
@@ -111,25 +109,6 @@ function isCheckEntry(h) {
   return h.source === 'action' || (!h.source && h.action);
 }
 
-// Sort Jewel Cam numbers numerically where possible, then as text.
-function sortNums(arr) {
-  return arr.slice().sort((a, b) => {
-    const an = parseFloat(a); const bn = parseFloat(b);
-    if (!Number.isNaN(an) && !Number.isNaN(bn)) return an - bn;
-    return String(a).localeCompare(String(b));
-  });
-}
-const listLine = (label, nums) => `${label} (${nums.length}): ${nums.length ? sortNums(nums).join(', ') : '—'}`;
-// WhatsApp caps the WHOLE template body (static text + all params) at 1024
-// chars, so long number lists must be trimmed. The COUNT is always shown; the
-// numbers are capped with "…+X more".
-function numsCapped(nums, maxShow) {
-  const sorted = sortNums(nums);
-  if (sorted.length <= maxShow) return sorted.join(', ');
-  return `${sorted.slice(0, maxShow).join(', ')} …+${sorted.length - maxShow} more`;
-}
-const listLineCapped = (label, nums, maxShow) => `${label} (${nums.length}): ${nums.length ? numsCapped(nums, maxShow) : '—'}`;
-
 // Minimal WhatsApp template sender — SAME Graph API + SAME credentials as the
 // reminders. Never throws; a failure only logs.
 async function sendTemplate(toPhone, params, templateName = TEMPLATE_NAME, langCode = 'en') {
@@ -166,7 +145,6 @@ async function sendTemplate(toPhone, params, templateName = TEMPLATE_NAME, langC
 async function buildAndSend() {
   const db = admin.firestore();
   const now = new Date();
-  const nowMs = now.getTime();
   const today = istYMD(now);
   const snap = await db.collection('orderFollowups').get();
 
@@ -174,10 +152,6 @@ async function buildAndSend() {
   STAGE_ROWS.forEach(([k]) => { stageCount[k] = 0; });
   let openTotal = 0; //      Y — open orders
   let checkedTotal = 0; //   X — open orders checked today
-  const overdue = [];
-  const dueToday = [];
-  const untouched = [];
-  const doneToday = [];
   const personOrders = new Map(); // actor display name → Set(orderId) actioned today
 
   snap.docs.forEach((d) => {
@@ -187,7 +161,6 @@ async function buildAndSend() {
     const items = (f.items || []).filter((it) => !it.removed && !it.deleted);
     if (!items.length) return; // fully deleted/removed order — skip entirely
     const status = deriveStatus(items);
-    const num = f.jewelCamNumber || d.id;
     const history = f.history || [];
 
     // {{4}} — every active order counts once, into its representative stage.
@@ -214,44 +187,12 @@ async function buildAndSend() {
       personOrders.get(who).add(d.id);
     });
 
-    // {{3}} — needs attention (OPEN orders only).
-    if (status === 'open') {
-      const dueMsList = items.map((it) => tsMs(it.dueDate)).filter((x) => x != null);
-      const dueMs = dueMsList.length ? Math.min(...dueMsList) : null;
-      if (dueMs != null) {
-        const dueYMD = istYMD(new Date(dueMs));
-        if (dueYMD < today) overdue.push(num);
-        else if (dueYMD === today) dueToday.push(num);
-      }
-      // Untouched = no history activity in the last 3+ days (fallback: open date).
-      const times = history.map((h) => tsMs(h.timestamp)).filter((x) => x != null);
-      const lastActivity = times.length ? Math.max(...times) : tsMs(f.createdAt);
-      if (lastActivity == null || (nowMs - lastActivity) >= THREE_DAYS_MS) untouched.push(num);
-    }
-
-    // {{4}} — Completed today: order reached Ready NPD OR Order fulfilled TODAY.
-    if (status === 'complete') {
-      const hitsTerminal = (h) => {
-        const sc = String(h.stageChange || h.result || '');
-        return sc.includes(READY_NPD_LABEL) || sc.includes(FULFILLED_LABEL);
-      };
-      let completedToday = history.some((h) => {
-        const ms = tsMs(h.timestamp);
-        return ms && istYMD(new Date(ms)) === today && hitsTerminal(h);
-      });
-      if (!completedToday && !history.some(hitsTerminal)) {
-        // AJKO-direct completion writes no history line. Fall back to the
-        // terminal item's check date when there's NO terminal history at all.
-        const terminal = items.filter((it) => FU_TERMINAL.includes(it.stage));
-        const lc = terminal.map((it) => tsMs(it.lastCheckedDate)).filter((x) => x != null);
-        const when = lc.length ? Math.max(...lc) : null;
-        if (when != null && istYMD(new Date(when)) === today) completedToday = true;
-      }
-      if (completedToday) doneToday.push(num);
-    }
   });
 
-  // ---- Assemble the 4 template variables -----------------------------------
+  // ---- Assemble the template variables -------------------------------------
+  // Line breaks live in the STATIC template body; a variable NEVER contains a
+  // newline. {{1}} date·time, {{2}} checked summary, {{3}} per-person split,
+  // then {{4}}…{{13}} = one COUNT per stage, in STAGE_ROWS order.
   const pct = openTotal ? Math.round((checkedTotal / openTotal) * 100) : 0;
   const split = [...personOrders.entries()]
     .map(([name, set]) => ({ name, n: set.size }))
@@ -259,22 +200,12 @@ async function buildAndSend() {
     .map((p) => `${p.name} ${p.n}`)
     .join(' · ') || '—';
 
-  // {{1}} date + time.
   const v1 = `${istDateShort(now)} · ${istTime(now)}`;
-  // {{2}} work done — one line, sections split by " | " (no newlines in params).
-  const v2 = [
-    `Checked: ${checkedTotal} of ${openTotal} (${pct}%)`,
-    split,
-    `Not yet checked: ${Math.max(0, openTotal - checkedTotal)}`,
-  ].join(' | ');
-  // {{3}} orders by stage — EACH STAGE ON ITS OWN LINE (via U+2028), colour emoji
-  // + count, in the fixed display order.
-  const v3 = STAGE_ROWS.map(([k, label]) => `${label} · ${stageCount[k] || 0}`).join(LINE);
-  // {{4}} completed today — count + Jewel Cam numbers (Ready NPD OR fulfilled
-  // today). Numbers capped so the body stays under WhatsApp's 1024-char limit.
-  const v4 = `${doneToday.length} → ${doneToday.length ? numsCapped(doneToday, 25) : '—'}`;
+  const vChecked = `${checkedTotal} of ${openTotal} (${pct}%) · ${Math.max(0, openTotal - checkedTotal)} pending`;
+  const vPerson = split;
+  const stageCounts = STAGE_ROWS.map(([k]) => String(stageCount[k] || 0));
 
-  const params = [v1, v2, v3, v4];
+  const params = [v1, vChecked, vPerson, ...stageCounts];
 
   const recipients = ADMIN_REPORT_NUMBERS.filter(Boolean);
   if (!recipients.length) {
@@ -282,7 +213,7 @@ async function buildAndSend() {
     return;
   }
   await Promise.all(recipients.map((n) => sendTemplate(n, params)));
-  logger.info(`dailyOrderReport sent to ${recipients.length} admin(s): checked=${checkedTotal}/${openTotal}, done=${doneToday.length}, overdue=${overdue.length}`);
+  logger.info(`dailyOrderReport sent to ${recipients.length} admin(s): checked=${checkedTotal}/${openTotal}, open=${openTotal}`);
 }
 
 // Two sends a day, both Asia/Kolkata (cron can't express 11:00 & 18:30 in one).
