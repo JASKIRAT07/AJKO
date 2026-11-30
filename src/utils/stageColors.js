@@ -9,9 +9,9 @@ export const STAGE_COLORS = {
   vendor_ready: '#F0652F',
   shop_ready: '#00B3B3',
   ready_npd: '#2E9E3F', // green — used ONLY for Ready NPD
-  order_fulfilled: '#C2255C', // raspberry — distinct from the amber Team-processed
+  order_fulfilled: '#111111', // black — matches Jewel Cam
   pk_order: '#06C4E0', // ferozi (reserved)
-  on_hold: '#6B7280', // reserved
+  on_hold: '#854D0E', // coffee brown
   customer_cancelled: '#B1382F', // reserved
   not_opened: '#D9D9D9', // grid: unopened / no colour
 };

@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'checked-npd-fix-v109';
+export const AUTH_BUILD = 'stage-colors-v110';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);
