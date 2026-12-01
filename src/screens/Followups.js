@@ -305,27 +305,26 @@ export default function Followups() {
           })}
         </div>
 
-        {/* Today's calls — bolder, livelier; tracks TODAY'S call list only */}
-        <div className="fu-progress-wrap today-bar">
-          <div className="fu-progress-head">
-            <span className="today-bar-label">📞 Today’s calls</span>
-            <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total}</span>
+        {/* Today's calls bar (~60%) + on/off toggle (~40%) on ONE line */}
+        <div className="today-row">
+          <div className="fu-progress-wrap today-bar">
+            <div className="fu-progress-head">
+              <span className="today-bar-label">📞 Today’s calls</span>
+              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total}</span>
+            </div>
+            <div className="fu-progress today-prog">
+              <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
+            </div>
           </div>
-          <div className="fu-progress today-prog">
-            <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
-          </div>
+          <button
+            type="button"
+            className={`today-toggle ${todayMode ? 'on' : ''}`}
+            title="Orders to be checked today"
+            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) setMode('list'); }}
+          >
+            {todayMode ? '✓ Today on' : `☀️ Today${todayStats.total ? ` · ${todayStats.total}` : ''}`}
+          </button>
         </div>
-
-        {/* Today work-mode toggle — full-length, its own lively colour */}
-        <button
-          type="button"
-          className={`today-toggle ${todayMode ? 'on' : ''}`}
-          onClick={() => { const next = !todayMode; setTodayMode(next); if (next) setMode('list'); }}
-        >
-          {todayMode
-            ? '✓ Orders to be checked today (tap to exit)'
-            : `☀️ Orders to be checked today${todayStats.total ? ` · ${todayStats.total}` : ''}`}
-        </button>
 
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
@@ -345,35 +344,21 @@ export default function Followups() {
                 </div>
               </div>
 
-              {/* Sort (left) + Urgency (right) on one row, to save vertical space */}
-              <div className="fu-filter-row2">
-                <div>
-                  <div className="fu-filter-label">Due date</div>
-                  <div className="fu-seg">
-                    <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest first</button>
-                    <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
-                  </div>
+              {/* Due-date sort + Put aside + Has notes + Urgency — one tidy line */}
+              <div className="fu-filter-inline">
+                <div className="fu-seg fu-seg-sort">
+                  <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest</button>
+                  <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div className="fu-filter-label">Urgency</div>
-                  <button type="button" className={`fu-urgent-btn ${urgentOnly ? 'on' : ''}`} aria-pressed={urgentOnly} onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
-                </div>
-              </div>
-
-              {/* Parked (Put aside) + Has-note toggles */}
-              <div className="fu-filter-row2">
-                <div>
-                  <div className="fu-filter-label">Parked</div>
-                  <button type="button" className={`fu-urgent-btn ${putAsideOnly ? 'on' : ''}`} aria-pressed={putAsideOnly}
-                    style={putAsideOnly ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : {}}
-                    onClick={() => setPutAsideOnly((v) => !v)}>🅿️ Put aside</button>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div className="fu-filter-label">Notes</div>
-                  <button type="button" className={`fu-urgent-btn ${hasNote ? 'on' : ''}`} aria-pressed={hasNote}
-                    style={hasNote ? { background: '#4f46e5', borderColor: '#4f46e5', color: '#fff' } : {}}
-                    onClick={() => setHasNote((v) => !v)}>📝 Has note</button>
-                </div>
+                <button type="button" className="fu-tog" aria-pressed={putAsideOnly}
+                  style={putAsideOnly ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : {}}
+                  onClick={() => setPutAsideOnly((v) => !v)}>🅿️ Put aside</button>
+                <button type="button" className="fu-tog" aria-pressed={hasNote}
+                  style={hasNote ? { background: '#4f46e5', borderColor: '#4f46e5', color: '#fff' } : {}}
+                  onClick={() => setHasNote((v) => !v)}>📝 Notes</button>
+                <button type="button" className="fu-tog" aria-pressed={urgentOnly}
+                  style={urgentOnly ? { background: '#ef4444', borderColor: '#ef4444', color: '#fff' } : {}}
+                  onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
               </div>
 
               {/* Stage-wise filter */}

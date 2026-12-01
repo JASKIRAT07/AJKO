@@ -766,27 +766,40 @@ body {
 }
 
 /* ===== Today work-mode =============================================== */
-/* Livelier "Today's calls" bar */
-.today-bar { border-color: rgba(139, 92, 246, .45); }
-.today-bar-label { font-size: 14px; font-weight: 800; color: #8b5cf6; letter-spacing: .2px; }
-.today-bar-count { font-size: 13.5px; font-weight: 700; color: var(--ink-soft); }
-.today-bar-count b { font-family: var(--font-mono); color: #8b5cf6; font-size: 16px; }
-.today-prog { height: 10px; }
+/* Bar (~60%) + on/off toggle (~40%) on ONE line; ~80% of prior height */
+.today-row { display: flex; align-items: stretch; gap: 8px; margin-bottom: 2px; }
+.today-bar { flex: 1 1 60%; min-width: 0; border-color: rgba(139, 92, 246, .45); padding: 8px 12px; }
+.fu-progress-wrap.today-bar .fu-progress-head { margin-bottom: 6px; }
+.today-bar-label { font-size: 13px; font-weight: 800; color: #8b5cf6; letter-spacing: .2px; }
+.today-bar-count { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.today-bar-count b { font-family: var(--font-mono); color: #8b5cf6; font-size: 15px; }
+.today-prog { height: 8px; }
 .today-fill { background: linear-gradient(90deg, #6366f1, #d946ef) !important; }
 
-/* Full-length Today toggle — violet→fuchsia identity, distinct from every stage */
+/* Today on/off toggle — violet→fuchsia identity, sits in the ~40% */
 .today-toggle {
-  width: 100%; margin: 8px 0 2px; padding: 7px; border-radius: 12px;
-  font-size: 14px; font-weight: 800; letter-spacing: .2px; cursor: pointer;
+  flex: 0 0 40%; margin: 0; padding: 6px 8px; border-radius: 12px;
+  font-size: 13px; font-weight: 800; letter-spacing: .2px; cursor: pointer; white-space: nowrap;
   border: 2px solid #8b5cf6; color: #8b5cf6; background: rgba(139, 92, 246, .10);
+  display: flex; align-items: center; justify-content: center; text-align: center;
   transition: transform .1s ease, box-shadow .2s ease;
 }
 .today-toggle.on {
   color: #fff; border-color: transparent;
   background: linear-gradient(90deg, #6366f1, #d946ef);
-  box-shadow: 0 6px 18px rgba(168, 85, 247, .35);
+  box-shadow: 0 4px 14px rgba(168, 85, 247, .3);
 }
 .today-toggle:active { transform: scale(.985); }
+
+/* Due-sort + Put aside + Has notes + Urgency — one tidy inline row */
+.fu-filter-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fu-seg-sort { flex: 0 0 auto; }
+.fu-tog {
+  flex: 1 1 0; min-width: 74px; padding: 7px 8px; border-radius: 10px;
+  font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; text-align: center;
+  border: 1.5px solid var(--line); background: var(--card); color: var(--ink-soft);
+}
+.fu-tog:active { transform: scale(.97); }
 
 /* Derived "why it's in today" pills (no stored data) */
 .today-pill {
@@ -801,11 +814,11 @@ body {
 .today-pill--manual { background: rgba(139, 92, 246, .14); color: #7c3aed; }
 
 /* Per-card button row: Urgent · Take action (orange) · Open */
-.fu2-btnrow { display: flex; gap: 8px; padding: 2px 14px 12px; }
+.fu2-btnrow { display: flex; gap: 7px; padding: 2px 14px 10px; }
 .fu2-btn {
-  padding: 10px 8px; border-radius: 11px; font-size: 13.5px; font-weight: 800; cursor: pointer;
+  padding: 4px 8px; border-radius: 9px; font-size: 13px; font-weight: 800; cursor: pointer;
   border: 1.5px solid var(--line); background: var(--card); color: var(--ink-soft);
-  transition: transform .1s ease;
+  transition: transform .1s ease; line-height: 1.5;
 }
 .fu2-btn:active { transform: scale(.97); }
 .fu2-btn:disabled { opacity: .55; }
@@ -813,6 +826,9 @@ body {
 .fu2-btn--urgent.on { background: #fef3c7; border-color: #f59e0b; color: #b45309; }
 .fu2-btn--take { flex: 1.4; background: #f97316; border-color: #f97316; color: #fff; }
 .fu2-btn--open { flex: 1; }
+/* Small compact "P" put-aside (not full-width) */
+.fu2-aside { flex: 0 0 auto; width: 32px; padding: 4px 0; color: #64748b; border-color: #64748b; }
+.fu2-aside.on { background: #64748b; border-color: #64748b; color: #fff; }
 .fu-urgent-by { font-size: 11.5px; font-weight: 700; color: #b45309; margin-top: 3px; }
 
 /* Live visible-count line */
@@ -828,13 +844,13 @@ body {
 /* Diary note preview on the card */
 .fu2-note {
   display: block; font-size: 13px; color: #4338ca; background: rgba(79, 70, 229, .08);
-  border-radius: 9px; padding: 7px 10px; margin: 0 14px 10px; line-height: 1.4;
+  border-radius: 9px; padding: 6px 10px; margin: 2px 14px 8px; line-height: 1.35;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* Last-action summary on the card (compact timeline row) */
 .fu2-last {
-  display: flex; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 7px 10px;
+  display: flex; align-items: center; gap: 8px; margin: 0 14px 8px; padding: 6px 10px;
   background: var(--bg, #f7f3ee); border-radius: 9px; font-size: 12.5px; color: var(--ink-soft);
 }
 .fu2-last-dot {
@@ -1018,9 +1034,9 @@ body {
 .fu2-check { padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 13px; white-space: nowrap; }
 .fu2-check.pending { background: #fee2e2; color: #dc2626; }
 .fu2-check.done { background: #dcfce7; color: #16a34a; }
-.fu2-due { font-size: 15px; font-weight: 800; color: var(--ink); }
+.fu2-due { font-size: 18px; font-weight: 800; color: var(--ink); }
 .fu2-strip { height: 5px; border-radius: 99px; margin: 9px 0; width: 100%; }
-.fu2-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; cursor: pointer; }
+.fu2-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; cursor: pointer; margin-bottom: 2px; }
 .fu2-ao { font-size: 15px; font-weight: 800; color: var(--primary-dark); font-family: var(--font-mono); }
 .fu2-supplier { font-size: 15px; font-weight: 700; color: var(--ink); }
 .fu2-actions { display: flex; gap: 8px; margin-top: 11px; }
@@ -1095,7 +1111,7 @@ body {
 .fu2-duebox { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 .fu2-duerow { display: flex; align-items: baseline; gap: 8px; }
 .fu2-duelabel { font-size: 11px; color: var(--ink-faint); font-weight: 600; }
-.fu2-duesub { font-size: 12px; font-weight: 700; }
+.fu2-duesub { font-size: 14px; font-weight: 800; }
 
 /* Follow-up card — per-item channel + supplier lines (multi-item orders) */
 .fu2-itemlines { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }

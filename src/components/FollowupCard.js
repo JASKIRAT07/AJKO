@@ -335,8 +335,14 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         </div>
       )}
 
-      {/* Card buttons: Urgent (left) · Take action (orange, middle) · Open (right) */}
+      {/* Sleek button row: small P (admin) · Urgent · Take action (orange) · Open */}
       <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
+        {isAdmin && !followup.closed && (
+          <button type="button" className={`fu2-btn fu2-aside ${parked ? 'on' : ''}`} disabled={busyAside}
+            title={parked ? 'Bring back from Put aside' : 'Put aside (park for later)'} onClick={togglePutAside}>
+            {parked ? '↩︎' : 'P'}
+          </button>
+        )}
         {!followup.closed && !parked && (
           <button type="button" className={`fu2-btn fu2-btn--urgent ${followup.urgent ? 'on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={onUrgentClick}>
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
@@ -347,13 +353,6 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         )}
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
-
-      {/* Admin-only Put aside / Bring back (one tap) */}
-      {isAdmin && !followup.closed && (
-        <button type="button" className={`fu2-aside-btn ${parked ? 'on' : ''}`} disabled={busyAside} onClick={togglePutAside}>
-          {parked ? '↩️ Bring back' : '🅿️ Put aside'}
-        </button>
-      )}
 
       {showAction && items[0] && (
         <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />
