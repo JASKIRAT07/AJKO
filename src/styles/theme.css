@@ -281,6 +281,14 @@ a { color: inherit; text-decoration: none; }
 .spec-box { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
 .spec-box .k { font-size: 11px; color: var(--ink-faint); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
 .spec-box .v { font-size: 15px; font-weight: 600; margin-top: 3px; }
+
+/* Order detail: dense 3-per-row specs (~half the height). Only the detail view
+   uses .specs-3 — CreateOrder's 2-col .specs-grid is untouched. */
+.specs-3 { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.specs-3 .spec-box { padding: 7px 9px; border-radius: 10px; }
+.specs-3 .spec-box .k { font-size: 9.5px; letter-spacing: .02em; }
+.specs-3 .spec-box .v { font-size: 13px; margin-top: 1px; line-height: 1.25; }
+.specs-3 .full { grid-column: 1 / -1; }
 .modal-back { position: fixed; inset: 0; background: rgba(28,25,23,.45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 .modal { background: #fff; width: 100%; max-width: var(--maxw); border-radius: 24px 24px 0 0; padding: 20px 18px max(20px, env(safe-area-inset-bottom)); max-height: 90vh; overflow-y: auto; animation: slideUp .25s ease; }
 @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
@@ -687,6 +695,21 @@ body {
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) { .detail-morph { animation: none; } }
+
+/* ---- Order detail: scroll fix + tighter status strip / CTA ---------------
+   SCROLL GLITCH: the sticky topbar inherited the shared transform-based entrance
+   animation (screenFwd). On WebKit, animating a position:sticky element with a
+   transform makes it freeze mid-scroll. Dropping the animation here keeps it
+   cleanly pinned at the top. (Opacity-only, no transform, as a gentle fade.) */
+.detail-topbar { animation: fadeInTop .22s ease both !important; }
+@keyframes fadeInTop { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .detail-topbar { animation: none !important; } }
+
+/* Shorter status strip (StagePipeline card) */
+.stage-card { padding: 10px 14px; }
+
+/* Smaller "Start work" / transition buttons on the detail view */
+.detail-cta { padding: 9px 14px; font-size: 13.5px; border-radius: 11px; }
 
 /* ---- In-button spinner (e.g. "Preparing…" while a share is built) ------- */
 .btn-spin {

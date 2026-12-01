@@ -54,14 +54,16 @@ export default function OrderDetail() {
     nav('/orders');
   };
 
+  // Ordered for a 3-per-row grid: row1 Store ref·Item name·Max weight,
+  // row2 Purity·Type·Pieces, row3 Look·Size·Width, row4 Sample taken·Due date.
   const specs = [
     ['Store ref', `#${order.storeOrderNo}`],
     ['Item name', order.itemName || '—'],
     ['Max weight ⚠', order.weight ? `${order.weight} gms` : '—'],
     ['Purity', order.purity],
-    ['Look', order.look],
     ['Type', typeLabel(order.type)],
     ['Pieces', order.pieces || '—'],
+    ['Look', order.look],
     ['Size', order.size || '—'],
     ['Width', order.width || '—'],
     ['Sample taken', order.sampleTaken ? 'Yes' : 'No'],
@@ -70,7 +72,7 @@ export default function OrderDetail() {
 
   return (
     <div className="app-shell">
-      <div className="topbar">
+      <div className="topbar detail-topbar">
         <button className="icon-btn" onClick={() => nav(-1)}><IcBack size={18} /></button>
         <h1 style={{ fontSize: 17 }}>{order.appOrderNo}</h1>
       </div>
@@ -107,16 +109,16 @@ export default function OrderDetail() {
           </div>
         </div>
 
-        <div className="card" style={{ marginTop: 14 }}><StagePipeline stage={order.stage} /></div>
+        <div className="card stage-card" style={{ marginTop: 14 }}><StagePipeline stage={order.stage} /></div>
 
         {transitions.length > 0 && (
-          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+          <div className="detail-cta-row" style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             {transitions.filter((t) => t.kind !== 'primary').map((t) => (
-              <button key={t.to} className={`btn ${t.kind === 'danger' ? 'btn-danger' : 'btn-ghost'}`}
+              <button key={t.to} className={`btn detail-cta ${t.kind === 'danger' ? 'btn-danger' : 'btn-ghost'}`}
                 style={{ flex: '0 0 auto' }} onClick={() => setStage(order, t.to, profile)}>{t.label}</button>
             ))}
             {transitions.filter((t) => t.kind === 'primary').map((t) => (
-              <button key={t.to} className="btn btn-primary" style={{ flex: 1, minWidth: 130 }}
+              <button key={t.to} className="btn btn-primary detail-cta" style={{ flex: 1, minWidth: 120 }}
                 onClick={() => setStage(order, t.to, profile)}>{t.label}</button>
             ))}
           </div>
@@ -137,7 +139,7 @@ export default function OrderDetail() {
         )}
 
         <div className="section-title">Specifications</div>
-        <div className="specs-grid">
+        <div className="specs-grid specs-3">
           {specs.map(([k, v]) => (
             <div className="spec-box" key={k}><div className="k">{k}</div><div className="v">{v || '—'}</div></div>
           ))}
