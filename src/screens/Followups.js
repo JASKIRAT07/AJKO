@@ -147,6 +147,10 @@ export default function Followups() {
       return String(a.jewelCamNumber).localeCompare(String(b.jewelCamNumber));
     };
     const dueAsc = (a, b) => {
+      // Closed orders (fulfilled / Ready NPD / cancelled) are pushed below all
+      // OPEN ones, so the nearest-due sort surfaces orders still being worked —
+      // a past-due completed order never floats to the top as "most overdue".
+      if (!!a.closed !== !!b.closed) return a.closed ? 1 : -1;
       const aNum = isNum(a); const bNum = isNum(b);
       if (aNum !== bNum) return aNum ? -1 : 1; // keep words at the end here too
       const ad = a.dueMs == null ? Infinity : a.dueMs;

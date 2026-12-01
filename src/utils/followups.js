@@ -146,12 +146,19 @@ export function decorateFollowup(f) {
   const tasks = f.tasks || [];
   const openTasks = tasks.filter((t) => !t.done);
   const status = deriveStatus(activeItems);
+  // "Closed" = every active item is done or cancelled (fulfilled / Ready NPD /
+  // customer cancelled). Such orders aren't being worked, so they must not show
+  // "overdue" or dominate the nearest-due sort. (Cancelled is tracker-only, so
+  // status stays 'open' for it — hence the explicit stage check.)
+  const closed = activeItems.length > 0
+    && activeItems.every((it) => FU_TERMINAL.includes(it.stage) || it.stage === 'customer_cancelled');
   return {
     ...f,
     items,
     activeItems,
     removed,
     status,
+    closed,
     repStage: repStageOf(activeItems),
     dueMs: earliestDue(activeItems),
     // "Checked today" = a real TAKE ACTION was logged today (via the button),

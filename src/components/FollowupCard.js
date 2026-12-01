@@ -142,8 +142,11 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
 }
 
 // Due date → { date, sub (days left / overdue / status), color }.
-function dueInfo(dueMs) {
+// Closed orders (fulfilled / Ready NPD / cancelled) aren't being worked, so they
+// never show "overdue" or a countdown — just the date, neutrally.
+function dueInfo(dueMs, closed) {
   if (typeof dueMs !== 'number') return null;
+  if (closed) return { date: formatDate(dueMs), sub: null, color: 'var(--ink-soft)' };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const diff = Math.round((new Date(dueMs).setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
   let sub; let color;
@@ -175,7 +178,7 @@ function FollowupCard({ followup }) {
   // AO/SP (AJKO app details) shown below the stage strip, item-wise.
   const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
   const singleMetal = items[0] ? items[0].metal : '';
-  const di = dueInfo(followup.dueMs);
+  const di = dueInfo(followup.dueMs, followup.closed);
   const openTasks = followup.openTasks || [];
 
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
@@ -199,7 +202,7 @@ function FollowupCard({ followup }) {
           {di && (
             <div className="fu2-duebox">
               <div className="fu2-duerow"><span className="fu2-duelabel">Due date</span><span className="fu2-due">{di.date}</span></div>
-              <div className="fu2-duesub" style={{ color: di.color }}>{di.sub}</div>
+              {di.sub && <div className="fu2-duesub" style={{ color: di.color }}>{di.sub}</div>}
             </div>
           )}
         </div>
