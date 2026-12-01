@@ -6,7 +6,7 @@ import {
 import { db } from '../firebase';
 import { STAGE_ORDER, formatAppOrderNo, formatDate } from './format';
 import { normalizePhone } from './auth';
-import { markItemReadyNpdForOrder } from './followups';
+import { markItemReadyNpdForOrder, markItemFulfilledForOrder } from './followups';
 
 // Move an order to a specific stage, recording a full audit entry.
 export async function setStage(order, toStage, actor) {
@@ -38,6 +38,12 @@ export async function setStage(order, toStage, actor) {
   if (toStage === 'ready_npd') {
     markItemReadyNpdForOrder({ ...order, stage: toStage })
       .catch((e) => console.error('Follow-up sync (Ready NPD) failed', e));
+  }
+  // Fulfilling from the Orders screen logs a REAL tracker entry (counts as
+  // checked today), instead of leaving it to the lossy sync. Best-effort.
+  if (toStage === 'order_fulfilled') {
+    markItemFulfilledForOrder({ ...order, stage: toStage }, actor)
+      .catch((e) => console.error('Follow-up sync (Order fulfilled) failed', e));
   }
 }
 

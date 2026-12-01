@@ -3,7 +3,7 @@
 // them) and keeps all its own state in `orderFollowups`. The follow-up stage
 // list below is INDEPENDENT of the order pipeline (src/utils/format.js STAGES).
 import {
-  doc, getDoc, getDocs, collection, addDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion,
+  doc, getDoc, getDocs, collection, addDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion, runTransaction,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { toDate, STAGE_ORDER } from './format';
@@ -251,6 +251,99 @@ function orderToItem(order, letter, supplierCode) {
 // `syncedIds` is a Set of order ids already mirrored THIS session — it guards
 // the window between a successful write and the snapshot catching up, so a
 // re-run never double-creates a doc or double-appends an item.
+// Reconcile ONE group's items against the live AJKO orders. Pure given its
+// inputs — returns { items, histEntries, changed, addedOrderIds }. Used both to
+// PROBE (on the snapshot, to decide if a write is needed) and INSIDE the
+// transaction (on the FRESH items, so nothing is reverted from a stale base).
+function reconcileGroupItems(baseItems, g, ctx) {
+  const {
+    ordersById, allOrderIds, supplierCodeOf, canMarkRemoved, seen,
+  } = ctx;
+  const base = baseItems || [];
+  const have = new Set(base.filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
+  let changed = false;
+  const histEntries = []; // record karigar-driven stage moves (item 8)
+  const addedOrderIds = [];
+  // (a) Keep each AJKO item's stage in sync with its order's REAL (mapped) stage.
+  //     A change here means the karigar moved it in the pipeline — log it.
+  let items = base.map((it) => {
+    if (it.source === 'ajko' && it.orderId) {
+      // Orphaned — the AJKO order was DELETED. Mark removed (keep history),
+      // never hard-delete. Admin-only (full order visibility required).
+      if (canMarkRemoved && !it.removed && !it.deleted && !allOrderIds.has(it.orderId)) {
+        changed = true;
+        histEntries.push({
+          by: 'System', byName: '', byId: '',
+          action: 'Removed', result: `${it.appOrderNo || `item ${it.letter}`} was deleted in AJKO — card kept, history preserved.`,
+          stageChange: null, itemLetter: it.letter, source: 'ajko-delete', timestamp: Date.now(),
+        });
+        return { ...it, removed: true, removedAt: Date.now() };
+      }
+      const o = ordersById[it.orderId];
+      if (o && !it.removed && !it.deleted) {
+        // Item 2: mirror EVERY AJKO change into the tracker item — stage, item
+        // name, supplier/channel code, due date, AO number. EXCEPT a tracker-only
+        // stage (e.g. Order fulfilled) a human set — keep it.
+        const mapped = mapOrderStage(o.stage);
+        // Keep the item's stage if it's tracker-only OR the order stage is
+        // unknown — never revert to a default.
+        const nextStage = (!mapped || FU_TRACKER_ONLY.includes(it.stage)) ? it.stage : mapped;
+        const nm = o.itemName || '—';
+        const sc = supplierCodeOf(o.channelId);
+        const due = ms(o.dueDate);
+        const ao = o.appOrderNo || '';
+        const mt = o.metal || '';
+        if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao || (it.metal || '') !== mt) {
+          changed = true;
+          if (it.stage !== nextStage) { // only a stage move is worth a history line
+            const last = (o.stageHistory || []).slice(-1)[0] || {};
+            histEntries.push({
+              by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
+              action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(nextStage).label}`,
+              stageChange: `${it.letter} → ${fuStage(nextStage).label}`, itemLetter: it.letter,
+              source: 'ajko-sync', timestamp: Date.now(),
+            });
+          }
+          return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao, metal: mt };
+        }
+      }
+    }
+    return it;
+  });
+  // (b) Add each AJKO order not yet represented. It only COMPLETES an empty
+  //     auto-opened SERIES placeholder (a bare range-opened number). It never
+  //     merges into a manual/WhatsApp item — per item 3 the system makes NO
+  //     automatic decision about duplicates: the AJKO item is appended and
+  //     coexists under the same Jewel Cam number; the user deletes the duplicate.
+  const byCreated = (a, b) => (ms(a.createdAt) || 0) - (ms(b.createdAt) || 0);
+  const missing = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
+  for (const o of missing) {
+    const stubIdx = items.findIndex((it) => it.source === 'series' && !it.orderId);
+    if (stubIdx >= 0) {
+      const odue = ms(o.dueDate);
+      items = items.map((it, i) => (i === stubIdx ? {
+        ...it,
+        name: o.itemName || '—',
+        stage: mapOrderStage(o.stage) || 'team_processed',
+        channel: 'AJKO',
+        supplierCode: supplierCodeOf(o.channelId) || '',
+        metal: o.metal || '',
+        source: 'ajko',
+        orderId: o.id,
+        appOrderNo: o.appOrderNo || '',
+        dueDate: odue != null ? odue : it.dueDate,
+      } : it));
+    } else {
+      items = [...items, orderToItem(o, letterAt(items.length), supplierCodeOf(o.channelId))];
+    }
+    changed = true;
+    addedOrderIds.push(o.id);
+  }
+  return {
+    items, histEntries, changed, addedOrderIds,
+  };
+}
+
 export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, syncedIds, defaultAssignee, canMarkRemoved) {
   const seen = syncedIds || new Set();
   const da = defaultAssignee || {};
@@ -267,18 +360,21 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
     const id = jewelCamId(num);
     (groups[id] = groups[id] || { id, num, orders: [] }).orders.push(o);
   }
+  const ctx = {
+    ordersById, allOrderIds, supplierCodeOf, canMarkRemoved, seen,
+  };
 
-  const ops = [];
+  const createOps = []; // brand-new docs — no concurrent writer, safe to batch
+  const changedGroups = []; // existing docs that need a reconciling transaction
   const willMark = []; // order ids to record as synced, only after commit succeeds
   for (const g of Object.values(groups)) {
     const byCreated = (a, b) => (ms(a.createdAt) || 0) - (ms(b.createdAt) || 0);
     const existing = existingMap[g.id];
-
     if (!existing) {
       const pending = g.orders.filter((o) => !seen.has(o.id)).sort(byCreated);
       if (!pending.length) continue;
       const items = pending.map((o, i) => orderToItem(o, letterAt(i), supplierCodeOf(o.channelId)));
-      ops.push((b) => b.set(doc(db, 'orderFollowups', g.id), {
+      createOps.push((b) => b.set(doc(db, 'orderFollowups', g.id), {
         jewelCamNumber: g.num,
         items,
         dueDate: earliestDue(items),
@@ -291,108 +387,50 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         updatedAt: serverTimestamp(),
       }));
       pending.forEach((o) => willMark.push(o.id));
-    } else {
-      const base = existing.items || [];
-      const have = new Set(base.filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
-      let changed = false;
-      const histEntries = []; // record karigar-driven stage moves (item 8)
-      // (a) Keep each AJKO item's stage in sync with its order's REAL (mapped)
-      //     stage. A change here means the karigar moved it in the pipeline — log it.
-      let items = base.map((it) => {
-        if (it.source === 'ajko' && it.orderId) {
-          // Orphaned — the AJKO order was DELETED. Mark removed (keep history),
-          // never hard-delete. Admin-only (full order visibility required).
-          if (canMarkRemoved && !it.removed && !it.deleted && !allOrderIds.has(it.orderId)) {
-            changed = true;
-            histEntries.push({
-              by: 'System', byName: '', byId: '',
-              action: 'Removed', result: `${it.appOrderNo || `item ${it.letter}`} was deleted in AJKO — card kept, history preserved.`,
-              stageChange: null, itemLetter: it.letter, source: 'ajko-delete', timestamp: Date.now(),
-            });
-            return { ...it, removed: true, removedAt: Date.now() };
-          }
-          const o = ordersById[it.orderId];
-          if (o && !it.removed && !it.deleted) {
-            // Item 2: mirror EVERY AJKO change into the tracker item — stage,
-            // item name, supplier/channel code, due date, AO number. EXCEPT a
-            // tracker-only stage (e.g. Order fulfilled) a human set — keep it.
-            const mapped = mapOrderStage(o.stage);
-            // Keep the item's stage if it's tracker-only OR the order stage is
-            // unknown — never revert to a default.
-            const nextStage = (!mapped || FU_TRACKER_ONLY.includes(it.stage)) ? it.stage : mapped;
-            const nm = o.itemName || '—';
-            const sc = supplierCodeOf(o.channelId);
-            const due = ms(o.dueDate);
-            const ao = o.appOrderNo || '';
-            const mt = o.metal || '';
-            if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao || (it.metal || '') !== mt) {
-              changed = true;
-              if (it.stage !== nextStage) { // only a stage move is worth a history line
-                const last = (o.stageHistory || []).slice(-1)[0] || {};
-                histEntries.push({
-                  by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
-                  action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(nextStage).label}`,
-                  stageChange: `${it.letter} → ${fuStage(nextStage).label}`, itemLetter: it.letter,
-                  source: 'ajko-sync', timestamp: Date.now(),
-                });
-              }
-              return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao, metal: mt };
-            }
-          }
-        }
-        return it;
-      });
-      // (b) Add each AJKO order not yet represented. It only COMPLETES an empty
-      //     auto-opened SERIES placeholder (a bare range-opened number). It never
-      //     merges into a manual/WhatsApp item — per item 3 the system makes NO
-      //     automatic decision about duplicates: the AJKO item is appended and
-      //     coexists under the same Jewel Cam number; the user deletes the
-      //     duplicate manually if they want.
-      const missing = g.orders.filter((o) => !have.has(o.id) && !seen.has(o.id)).sort(byCreated);
-      for (const o of missing) {
-        const stubIdx = items.findIndex((it) => it.source === 'series' && !it.orderId);
-        if (stubIdx >= 0) {
-          const odue = ms(o.dueDate);
-          items = items.map((it, i) => (i === stubIdx ? {
-            ...it,
-            name: o.itemName || '—',
-            stage: mapOrderStage(o.stage) || 'team_processed',
-            channel: 'AJKO',
-            supplierCode: supplierCodeOf(o.channelId) || '',
-            metal: o.metal || '',
-            source: 'ajko',
-            orderId: o.id,
-            appOrderNo: o.appOrderNo || '',
-            dueDate: odue != null ? odue : it.dueDate,
-          } : it));
-        } else {
-          items = [...items, orderToItem(o, letterAt(items.length), supplierCodeOf(o.channelId))];
-        }
-        changed = true;
-        willMark.push(o.id);
-      }
-      if (changed) {
-        const update = {
-          items,
-          dueDate: earliestDue(items),
-          status: deriveStatus(items),
-          updatedAt: serverTimestamp(),
-        };
-        if (histEntries.length) update.history = [...(existing.history || []), ...histEntries];
-        ops.push((b) => b.update(doc(db, 'orderFollowups', g.id), update));
-      }
+    } else if (reconcileGroupItems(existing.items || [], g, ctx).changed) {
+      // Probe on the snapshot only decides WHETHER to write; the real reconcile
+      // runs on fresh data inside the transaction below.
+      changedGroups.push(g);
     }
   }
 
-  if (!ops.length) return 0;
-  // Firestore caps a batch at 500 writes — commit in chunks to be safe.
-  for (let i = 0; i < ops.length; i += 400) {
-    const batch = writeBatch(db);
-    ops.slice(i, i + 400).forEach((fn) => fn(batch));
-    await batch.commit(); // eslint-disable-line no-await-in-loop
+  let writes = 0;
+  // 1) Create brand-new docs (batched — no concurrent writer races a fresh doc).
+  if (createOps.length) {
+    for (let i = 0; i < createOps.length; i += 400) {
+      const batch = writeBatch(db);
+      createOps.slice(i, i + 400).forEach((fn) => fn(batch));
+      await batch.commit(); // eslint-disable-line no-await-in-loop
+    }
+    writes += createOps.length;
   }
+  // 2) Reconcile each changed existing doc in a TRANSACTION: re-read fresh so we
+  //    never revert items/lastCheckedDate from a stale base, and append sync
+  //    history with arrayUnion so we never clobber a concurrent Take-action entry.
+  for (const g of changedGroups) {
+    // eslint-disable-next-line no-await-in-loop
+    const added = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'orderFollowups', g.id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return [];
+      const r = reconcileGroupItems(snap.data().items || [], g, ctx);
+      if (!r.changed) return []; // another writer already reconciled it
+      const update = {
+        items: r.items,
+        dueDate: earliestDue(r.items),
+        status: deriveStatus(r.items),
+        updatedAt: serverTimestamp(),
+      };
+      if (r.histEntries.length) update.history = arrayUnion(...r.histEntries);
+      tx.update(ref, update);
+      return r.addedOrderIds;
+    });
+    added.forEach((oid) => willMark.push(oid));
+    writes += 1;
+  }
+
   willMark.forEach((oid) => seen.add(oid));
-  return ops.length;
+  return writes;
 }
 
 // Count of OPEN AJKO orders not yet represented in any follow-up doc. With
@@ -480,79 +518,88 @@ export async function logAction(followupId, {
   action, result, itemLetter, newStage, task, itemPatch,
 }, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) throw new Error('Follow-up not found.');
-  const data = snap.data();
   const now = Date.now();
-
-  let stageChange = null;
   let orderSync = null; // AJKO order to move in lock-step (two-way sync)
-  // Per-item: only the acted item's last-checked is refreshed, so an order is
-  // "checked today" only once EVERY item has had an action logged today.
-  const items = (data.items || []).map((it) => {
-    if (it.letter !== itemLetter) return it;
-    const patch = { ...it, lastCheckedDate: now };
-    if (newStage && it.stage !== newStage) {
-      patch.stage = newStage;
-      stageChange = `${it.letter} → ${fuStage(newStage).label}`;
-      if (it.source === 'ajko' && it.orderId) orderSync = { orderId: it.orderId, stage: newStage };
+
+  // Write items + history INSIDE a transaction that re-reads the doc, so the
+  // item array is rebuilt from the CURRENT (never a stale) base and the history
+  // is appended with arrayUnion — the concurrent AJKO→tracker sync can no longer
+  // overwrite this entry, and we never revert items/lastCheckedDate.
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Follow-up not found.');
+    const data = snap.data();
+    orderSync = null;
+    let stageChange = null;
+    // Per-item: only the acted item's last-checked is refreshed, so an order is
+    // "checked today" only once EVERY item has had an action logged today.
+    const items = (data.items || []).map((it) => {
+      if (it.letter !== itemLetter) return it;
+      const patch = { ...it, lastCheckedDate: now };
+      if (newStage && it.stage !== newStage) {
+        patch.stage = newStage;
+        stageChange = `${it.letter} → ${fuStage(newStage).label}`;
+        if (it.source === 'ajko' && it.orderId) orderSync = { orderId: it.orderId, stage: newStage };
+      }
+      // Details supplied when moving a New-order item into a processed stage
+      // (due date, where processed, supplier code) — fills the item.
+      if (itemPatch) {
+        if (typeof itemPatch.dueDate === 'number') patch.dueDate = itemPatch.dueDate;
+        if (itemPatch.channel) patch.channel = itemPatch.channel;
+        if (itemPatch.supplierCode) patch.supplierCode = itemPatch.supplierCode;
+      }
+      return patch;
+    });
+
+    // Optional follow-up task raised from this action (short note + resurface date).
+    let taskNote = null;
+    let newTask = null;
+    if (task && task.note && task.note.trim()) {
+      taskNote = task.note.trim();
+      newTask = {
+        id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
+        note: taskNote,
+        dueDate: task.dueDate ? new Date(task.dueDate).getTime() : null,
+        done: false,
+        doneAt: null,
+        doneBy: '',
+        createdAt: now,
+        by: actor?.code || actor?.name || 'system',
+      };
     }
-    // Details supplied when moving a New-order item into a processed stage
-    // (due date, where processed, supplier code) — fills the item.
-    if (itemPatch) {
-      if (typeof itemPatch.dueDate === 'number') patch.dueDate = itemPatch.dueDate;
-      if (itemPatch.channel) patch.channel = itemPatch.channel;
-      if (itemPatch.supplierCode) patch.supplierCode = itemPatch.supplierCode;
-    }
-    return patch;
+
+    const entry = {
+      by: actor?.code || actor?.name || 'system',
+      byName: actor?.name || '',
+      byId: actor?.id || '',
+      action: action || '',
+      result: result || '',
+      stageChange,
+      task: taskNote,
+      itemLetter: itemLetter || null,
+      source: 'action', // a real Take action — this is what marks "checked today"
+      timestamp: now,
+    };
+
+    const update = {
+      items,
+      history: arrayUnion(entry), // atomic append — never clobbered by the sync
+      dueDate: earliestDue(items),
+      lastCheckedDate: now,
+      status: deriveStatus(items),
+      updatedAt: serverTimestamp(),
+    };
+    if (newTask) update.tasks = arrayUnion(newTask);
+    tx.update(ref, update);
   });
 
-  // Optional follow-up task raised from this action (a short note + resurface date).
-  let tasks = data.tasks || [];
-  let taskNote = null;
-  if (task && task.note && task.note.trim()) {
-    taskNote = task.note.trim();
-    tasks = [...tasks, {
-      id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
-      note: taskNote,
-      dueDate: task.dueDate ? new Date(task.dueDate).getTime() : null,
-      done: false,
-      doneAt: null,
-      doneBy: '',
-      createdAt: now,
-      by: actor?.code || actor?.name || 'system',
-    }];
-  }
-
-  const entry = {
-    by: actor?.code || actor?.name || 'system',
-    byName: actor?.name || '',
-    byId: actor?.id || '',
-    action: action || '',
-    result: result || '',
-    stageChange,
-    task: taskNote,
-    itemLetter: itemLetter || null,
-    source: 'action', // a real Take action — this is what marks "checked today"
-    timestamp: now,
-  };
-
-  // Two-way sync: move the real AJKO order FIRST, so the auto-sync that may run
-  // in between reconciles the item to the order (never the other way).
+  // Two-way sync: move the real AJKO order AFTER the action is durably logged.
+  // The auto-sync it may trigger now only appends (arrayUnion) and re-reads
+  // fresh, so it can never drop this action entry.
   if (orderSync) {
     try { await pushStageToOrder(orderSync.orderId, orderSync.stage, actor); }
     catch (e) { console.error('Follow-up → order stage sync failed', e); }
   }
-
-  await updateDoc(ref, {
-    items,
-    history: [...(data.history || []), entry],
-    tasks,
-    dueDate: earliestDue(items),
-    lastCheckedDate: now,
-    status: deriveStatus(items),
-    updatedAt: serverTimestamp(),
-  });
 }
 
 // Mark a follow-up task done / not-done. Done tasks stay on the doc (history).
@@ -649,6 +696,81 @@ export async function markItemReadyNpdForOrder(order) {
   }
 }
 
+// Coupling: fulfilling an AJKO order from the Orders screen records a REAL
+// tracker history entry (and marks the item fulfilled) right away, instead of
+// leaving it to the lossy periodic sync. Transaction + arrayUnion so it can't be
+// clobbered; the entry is a genuine action (source 'action' → counts toward
+// "checked today"), attributed to the actor. Best-effort — never blocks the
+// order's stage change.
+export async function markItemFulfilledForOrder(order, actor) {
+  const num = String(order?.storeOrderNo || '').trim();
+  if (!num || !order?.id) return;
+  const ref = doc(db, 'orderFollowups', jewelCamId(num));
+  const now = Date.now();
+  const mkEntry = (letter) => ({
+    by: actor?.code || actor?.name || 'system',
+    byName: actor?.name || '',
+    byId: actor?.id || '',
+    action: 'Order fulfilled',
+    result: 'Order marked fulfilled.',
+    stageChange: `${letter} → ${fuStage('order_fulfilled').label}`,
+    task: null,
+    itemLetter: letter,
+    source: 'action',
+    timestamp: now,
+  });
+  const newItem = (letter) => ({
+    letter,
+    name: order.itemName || '—',
+    stage: 'order_fulfilled',
+    channel: 'AJKO',
+    supplierCode: '',
+    metal: order.metal || '',
+    source: 'ajko',
+    orderId: order.id,
+    appOrderNo: order.appOrderNo || '',
+    dueDate: null,
+    lastCheckedDate: now,
+  });
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists()) {
+      const base = snap.data().items || [];
+      let found = false;
+      let letter = null;
+      let items = base.map((it) => {
+        if (it.orderId === order.id) {
+          found = true; letter = it.letter;
+          return { ...it, stage: 'order_fulfilled', lastCheckedDate: now };
+        }
+        return it;
+      });
+      if (!found) { letter = letterAt(base.length); items = [...base, newItem(letter)]; }
+      tx.update(ref, {
+        items,
+        history: arrayUnion(mkEntry(letter)),
+        status: deriveStatus(items),
+        lastCheckedDate: now,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const items = [newItem('A')];
+      tx.set(ref, {
+        jewelCamNumber: num,
+        items,
+        dueDate: null,
+        assignee: DEFAULT_ASSIGNEE_NAME,
+        assigneeId: '',
+        history: [mkEntry('A')],
+        lastCheckedDate: now,
+        status: deriveStatus(items),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  });
+}
+
 // Edit a NON-AJKO item's details after opening (item 1): where processed
 // (channel) and supplier/SP code. AJKO items are driven by the AJKO order, so
 // they are not editable here.
@@ -678,30 +800,36 @@ export async function updateManualItem(followupId, itemLetter, {
 // link just delete their own tracker item. History preserved on both sides.
 export async function deleteFollowupItem(followupId, itemLetter, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) throw new Error('Order not found.');
-  const data = snap.data();
   const now = Date.now();
-  const item = (data.items || []).find((it) => it.letter === itemLetter);
-  if (!item) throw new Error('Item not found.');
+  let item = null;
 
-  const items = (data.items || []).map((it) => (it.letter === itemLetter
-    ? { ...it, deleted: true, deletedAt: now, deletedBy: actor?.code || actor?.name || '' }
-    : it));
-  await updateDoc(ref, {
-    items,
-    history: [...(data.history || []), {
-      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-      action: 'Deleted',
-      result: `Item ${itemLetter}${item.appOrderNo ? ` (${item.appOrderNo})` : ''} deleted${item.source === 'ajko' ? ' — linked AJKO order also deleted' : ''}.`,
-      stageChange: null, itemLetter, source: 'delete', timestamp: now,
-    }],
-    status: deriveStatus(items.filter((it) => !it.removed && !it.deleted)),
-    updatedAt: serverTimestamp(),
+  // Transaction + arrayUnion: rebuild items from the CURRENT base and append the
+  // delete entry atomically, so a concurrent sync can neither revert the delete
+  // nor drop this history entry.
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const data = snap.data();
+    item = (data.items || []).find((it) => it.letter === itemLetter);
+    if (!item) throw new Error('Item not found.');
+    const items = (data.items || []).map((it) => (it.letter === itemLetter
+      ? { ...it, deleted: true, deletedAt: now, deletedBy: actor?.code || actor?.name || '' }
+      : it));
+    tx.update(ref, {
+      items,
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: 'Deleted',
+        result: `Item ${itemLetter}${item.appOrderNo ? ` (${item.appOrderNo})` : ''} deleted${item.source === 'ajko' ? ' — linked AJKO order also deleted' : ''}.`,
+        stageChange: null, itemLetter, source: 'delete', timestamp: now,
+      }),
+      status: deriveStatus(items.filter((it) => !it.removed && !it.deleted)),
+      updatedAt: serverTimestamp(),
+    });
   });
 
   // Two-way: soft-delete the linked AJKO order (kept/recoverable).
-  if (item.source === 'ajko' && item.orderId) {
+  if (item && item.source === 'ajko' && item.orderId) {
     try {
       await updateDoc(doc(db, 'orders', item.orderId), {
         deleted: true,
