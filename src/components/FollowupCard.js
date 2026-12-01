@@ -4,11 +4,16 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  setFollowupUrgent,
+  setFollowupUrgent, setFollowupPutAside,
 } from '../utils/followups';
-import { stageGlowStyle } from '../utils/stageColors';
+import { stageGlowStyle, STAGE_COLORS } from '../utils/stageColors';
+import {
+  avatarColor, avatarInitial, relDateTime, eventIcon, eventLabel,
+} from '../utils/historyFormat';
 import { useAuth } from '../context/AuthContext';
 import { MetalBadge } from './Badges';
+
+const PUT_ASIDE = { label: 'Put aside', color: STAGE_COLORS.put_aside };
 
 // Small stage pill — used on sub-items and the detail view.
 export function FuChip({ stageKey, small }) {
@@ -194,12 +199,26 @@ function FollowupCard({ followup, todayReason: reason }) {
   const { profile, isAdmin } = useAuth();
   const items = followup.activeItems || followup.items || [];
   const multi = items.length > 1;
-  const stage = fuStage(followup.repStage);
+  // Put-aside orders show the slate "Put aside" colour/label in place of stage.
+  const parked = !!followup.putAside;
+  const stage = parked ? PUT_ASIDE : fuStage(followup.repStage);
   const stageColor = stage.color;
   const checked = followup.checkedToday;
+  const lastEntry = followup.lastEntry;
+  const lastBy = lastEntry ? (lastEntry.byName || lastEntry.by || 'System') : '';
   const [showAction, setShowAction] = useState(false);
   const [showUrgent, setShowUrgent] = useState(false);
   const [busyUrg, setBusyUrg] = useState(false);
+  const [busyAside, setBusyAside] = useState(false);
+
+  const togglePutAside = async (e) => {
+    e.stopPropagation();
+    if (busyAside) return;
+    setBusyAside(true);
+    try { await setFollowupPutAside(followup.id, !parked, { ...profile, isAdmin }); }
+    catch (err) { alert(`Could not update: ${err.message || err}`); }
+    setBusyAside(false);
+  };
 
   // Marking urgent is open to any member (opens a reason popup). Un-marking is
   // ADMIN-only; a non-admin tap just shows who marked it.
@@ -235,7 +254,7 @@ function FollowupCard({ followup, todayReason: reason }) {
   // AO/SP (AJKO app details) shown below the stage strip, item-wise.
   const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
   const singleMetal = items[0] ? items[0].metal : '';
-  const di = dueInfo(followup.dueMs, followup.closed);
+  const di = dueInfo(followup.dueMs, followup.closed || parked);
   const openTasks = followup.openTasks || [];
 
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
@@ -294,18 +313,43 @@ function FollowupCard({ followup, todayReason: reason }) {
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
       </div>
 
+      {/* Diary note preview (when present) */}
+      {followup.note && (
+        <div className="fu2-note" onClick={go}>📝 {followup.note}</div>
+      )}
+
+      {/* Last action — the single most-recent history entry, timeline style */}
+      {lastEntry && (
+        <div className="fu2-last" onClick={go}>
+          <span className="fu2-last-dot" style={{ background: avatarColor(lastBy) }}>{avatarInitial(lastBy)}</span>
+          <span className="fu2-last-main">
+            <span className="fu2-last-chip">{eventIcon(lastEntry)} {eventLabel(lastEntry)}</span>
+            <b className="fu2-last-who">{lastBy}</b>
+            {lastEntry.result ? <span className="fu2-last-note">“{lastEntry.result}”</span> : null}
+          </span>
+          <span className="fu2-last-time">{relDateTime(lastEntry.timestamp)}</span>
+        </div>
+      )}
+
       {/* Card buttons: Urgent (left) · Take action (orange, middle) · Open (right) */}
       <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
-        {!followup.closed && (
+        {!followup.closed && !parked && (
           <button type="button" className={`fu2-btn fu2-btn--urgent ${followup.urgent ? 'on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={onUrgentClick}>
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
           </button>
         )}
-        {!followup.closed && (
+        {!followup.closed && !parked && (
           <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}>📞 Take action</button>
         )}
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
+
+      {/* Admin-only Put aside / Bring back (one tap) */}
+      {isAdmin && !followup.closed && (
+        <button type="button" className={`fu2-aside-btn ${parked ? 'on' : ''}`} disabled={busyAside} onClick={togglePutAside}>
+          {parked ? '↩️ Bring back' : '🅿️ Put aside'}
+        </button>
+      )}
 
       {showAction && items[0] && (
         <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />

@@ -815,6 +815,42 @@ body {
 .fu2-btn--open { flex: 1; }
 .fu-urgent-by { font-size: 11.5px; font-weight: 700; color: #b45309; margin-top: 3px; }
 
+/* Live visible-count line */
+.fu-count { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin: 6px 2px 8px; }
+.fu-count b { color: var(--ink); font-family: var(--font-mono); }
+
+/* Diary note preview on the card */
+.fu2-note {
+  display: block; font-size: 13px; color: #4338ca; background: rgba(79, 70, 229, .08);
+  border-radius: 9px; padding: 7px 10px; margin: 0 14px 10px; line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Last-action summary on the card (compact timeline row) */
+.fu2-last {
+  display: flex; align-items: center; gap: 8px; margin: 0 14px 10px; padding: 7px 10px;
+  background: var(--bg, #f7f3ee); border-radius: 9px; font-size: 12.5px; color: var(--ink-soft);
+}
+.fu2-last-dot {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; display: grid;
+  place-items: center; color: #fff; font-size: 10px; font-weight: 800;
+}
+.fu2-last-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fu2-last-chip { font-weight: 800; color: var(--ink); white-space: nowrap; }
+.fu2-last-who { color: var(--ink); font-weight: 700; }
+.fu2-last-note { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fu2-last-time { flex: 0 0 auto; color: var(--ink-faint); white-space: nowrap; }
+
+/* Admin-only Put aside button */
+.fu2-aside-btn {
+  display: block; width: calc(100% - 28px); margin: 0 14px 12px; padding: 8px;
+  border-radius: 11px; font-size: 13px; font-weight: 700; cursor: pointer;
+  border: 1.5px solid #64748b; color: #64748b; background: var(--card); transition: transform .1s ease;
+}
+.fu2-aside-btn.on { background: #64748b; border-color: #64748b; color: #fff; }
+.fu2-aside-btn:active { transform: scale(.98); }
+.fu2-aside-btn:disabled { opacity: .55; }
+
 /* Search box + open-order badge */
 .fu-searchbox {
   flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 12px;

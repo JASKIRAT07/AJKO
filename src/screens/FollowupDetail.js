@@ -8,57 +8,16 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   toggleTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest, fuStage, FU_STAGES,
+  createDeleteRequest, fuStage, FU_STAGES, setFollowupNote, setFollowupPutAside,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
 import { MetalBadge } from '../components/Badges';
 import { METAL_OPTIONS } from '../utils/format';
 import { IcBack } from '../components/Icons';
-
-// ---- Rich history timeline helpers (display-only) -------------------------
-const ACTION_ICON = {
-  Called: '📞', Messaged: '💬', 'Checked Jewelkam': '🔎',
-  'Asked Jaskirat': '🙋', 'Asked Gurlal Singh': '🙋', Visited: '📍',
-  'Order fulfilled': '🏆', 'Ready NPD': '🟢', 'Stage updated': '🔄',
-  'Marked urgent': '⭐', 'Removed urgent': '☆', 'Details edited': '✏️',
-  'Nickname set': '🏷️', Assigned: '👤', Deleted: '🗑️', Removed: '🚫',
-};
-const AVATAR_COLORS = ['#2F7FE4', '#8A4FD6', '#E9B21E', '#00B3B3', '#F0652F', '#2E9E3F', '#06C4E0', '#854D0E', '#EC4899', '#6366F1'];
-function avatarColor(name) {
-  const s = String(name || '?');
-  let h = 0;
-  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
-}
-// Single avatar initial (matches the reference's one-letter dots).
-function avatarInitial(name) {
-  return String(name || '?').trim().charAt(0).toUpperCase() || '?';
-}
-function tsToMs(ts) {
-  if (ts == null) return null;
-  if (typeof ts === 'number') return ts;
-  if (typeof ts.toMillis === 'function') return ts.toMillis();
-  if (ts.seconds != null) return ts.seconds * 1000;
-  const d = new Date(ts);
-  return Number.isNaN(d.getTime()) ? null : d.getTime();
-}
-function relDateTime(ts) {
-  const ms = tsToMs(ts);
-  if (ms == null) return '';
-  const d = new Date(ms);
-  const now = new Date();
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
-  if (d.toDateString() === now.toDateString()) return `Today · ${time}`;
-  const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `Yesterday · ${time}`;
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${time}`;
-}
-function eventIcon(h) {
-  if (h.source === 'ajko-sync') return ACTION_ICON['Stage updated'];
-  if (h.source === 'ajko-delete' || h.source === 'delete') return ACTION_ICON.Deleted;
-  return ACTION_ICON[h.action] || '•';
-}
+import {
+  avatarColor, avatarInitial, relDateTime, eventIcon,
+} from '../utils/historyFormat';
 
 export default function FollowupDetail() {
   const { id } = useParams();
@@ -74,6 +33,7 @@ export default function FollowupDetail() {
   const [editing, setEditing] = useState(null); // manual itemLetter being edited
   const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '', metal: '' });
   const [nick, setNick] = useState('');
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'orderFollowups', fid), (snap) => {
@@ -87,6 +47,8 @@ export default function FollowupDetail() {
   const storedNick = (f && f.nickname) || '';
   // Keep the nickname input in sync with the stored value (incl. after a save).
   useEffect(() => { setNick(storedNick); }, [storedNick]);
+  const storedNote = (f && f.note) || '';
+  useEffect(() => { setNote(storedNote); }, [storedNote]);
   const assignable = users.filter((u) => u.role === 'team' || u.role === 'admin');
   // Resolve the current assignee to a selectable id even if only a name is
   // stored (e.g. the default "Harpreet" created before users loaded).
@@ -374,6 +336,20 @@ export default function FollowupDetail() {
           </div>
         )}
 
+        {/* Diary note — a standing free-text note about this order (one per order) */}
+        <div className="section-title">Note (diary)</div>
+        <div className="card card-tight" style={{ marginBottom: 12 }}>
+          <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 68 }}
+            placeholder="Standing note about this order — e.g. ask Papaji about the stone, customer wants before Diwali" />
+          {note.trim() !== storedNote && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => setNote(storedNote)}>Cancel</button>
+              <button className="btn btn-primary" style={{ flex: 1 }}
+                onClick={() => setFollowupNote(fid, note, profile).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save note</button>
+            </div>
+          )}
+        </div>
+
         {/* Nickname — kept visible, near the bottom */}
         <div className="section-title">Nickname</div>
         <div className="card card-tight" style={{ marginBottom: 12 }}>
@@ -403,6 +379,13 @@ export default function FollowupDetail() {
           </button>
           {f.urgent && (
             <div className="fu-urgent-by" style={{ marginTop: 6 }}>⭐ marked urgent by {f.urgentBy || '—'}{f.urgentNote ? `: ${f.urgentNote}` : ''}</div>
+          )}
+          {/* Admin-only Put aside (parks the order out of active/overdue/Today) */}
+          {isAdmin && (
+            <button type="button" className="fu-urgent-toggle" style={{ marginTop: 10, borderColor: '#64748b', color: f.putAside ? '#fff' : '#64748b', background: f.putAside ? '#64748b' : undefined }}
+              onClick={() => setFollowupPutAside(fid, !f.putAside, { ...profile, isAdmin }).catch((e) => alert(`Could not update: ${e.message || e}`))}>
+              🅿️ {f.putAside ? 'Put aside — tap to bring back' : 'Put aside (park for later)'}
+            </button>
           )}
         </div>
 

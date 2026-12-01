@@ -95,7 +95,7 @@ export default function Followups() {
     try { savedRef.current = JSON.parse(sessionStorage.getItem('ajko_tracker_filters') || '{}'); } catch (e) { savedRef.current = {}; }
   }
   const s0 = savedRef.current;
-  const [mode, setMode] = useState(s0.mode || 'list'); // 'list' | 'map'
+  const [mode, setMode] = useState(s0.mode || 'list'); // 'list' | 'map' | 'notes'
   const [view, setView] = useState(s0.view || 'all');
   const [stageKey, setStageKey] = useState(s0.stageKey || '');
   const [search, setSearch] = useState(s0.search || '');
@@ -105,17 +105,18 @@ export default function Followups() {
   const [vendorFilter, setVendorFilter] = useState(s0.vendorFilter || '');
   const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
-  // Today work-mode: a toggle (work on today's call list) + its Auto/Manual
-  // sub-filter. Neither auto-locks any other filter when turned on.
+  // Today work-mode toggle (work on today's call list). Doesn't auto-lock filters.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
+  const [putAsideOnly, setPutAsideOnly] = useState(!!s0.putAsideOnly); // show parked
+  const [hasNote, setHasNote] = useState(!!s0.hasNote); // only orders with a diary note
 
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, putAsideOnly, hasNote,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, putAsideOnly, hasNote]);
 
   // Distinct vendors/suppliers across active items (for the vendor filter).
   const vendors = useMemo(() => [...new Set(
@@ -166,11 +167,22 @@ export default function Followups() {
     return { total, done };
   }, [activeFollowups, todayReasons]);
 
+  // All orders that have a diary note (for the Notes list view), newest first.
+  const notesList = useMemo(() => activeFollowups
+    .filter((f) => f.note)
+    .sort((a, b) => (numOf(b.jewelCamNumber) || 0) - (numOf(a.jewelCamNumber) || 0)),
+  [activeFollowups]);
+
   const list = useMemo(() => {
     let out = activeFollowups;
+    // Put aside (parked) orders drop OUT of every active view by default; the
+    // "Put aside" filter is the only way to see them (to pull them back).
+    if (putAsideOnly) out = out.filter((f) => f.putAside);
+    else out = out.filter((f) => !f.putAside);
     // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
     // orders outside today). No filter is auto-selected when Today turns on.
     if (todayMode) out = out.filter((f) => todayReasons.has(f.id));
+    if (hasNote) out = out.filter((f) => f.note);
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
@@ -206,7 +218,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons, putAsideOnly, hasNote]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -251,6 +263,7 @@ export default function Followups() {
         <div className="fu-seg" style={{ padding: 2 }}>
           <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')} style={{ padding: '7px 12px' }}>List</button>
           <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')} style={{ padding: '7px 12px' }}>Map</button>
+          <button type="button" className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')} style={{ padding: '7px 12px' }}>Notes</button>
         </div>
       </div>
 
@@ -287,12 +300,14 @@ export default function Followups() {
           onClick={() => { const next = !todayMode; setTodayMode(next); if (next) setMode('list'); }}
         >
           {todayMode
-            ? '✓ Today — working the call list (tap to exit)'
-            : `☀️ Enter Today${todayStats.total ? ` · ${todayStats.total} to call` : ''}`}
+            ? '✓ Orders to be checked today (tap to exit)'
+            : `☀️ Orders to be checked today${todayStats.total ? ` · ${todayStats.total}` : ''}`}
         </button>
 
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
+        ) : mode === 'notes' ? (
+          <NotesView followups={notesList} onOpen={(f) => nav(`/followups/${encodeURIComponent(jewelCamId(f.jewelCamNumber))}`)} />
         ) : (
           <>
             {/* Filter area */}
@@ -319,6 +334,22 @@ export default function Followups() {
                 <div style={{ textAlign: 'right' }}>
                   <div className="fu-filter-label">Urgency</div>
                   <button type="button" className={`fu-urgent-btn ${urgentOnly ? 'on' : ''}`} aria-pressed={urgentOnly} onClick={() => setUrgentOnly((u) => !u)}>★ Urgent</button>
+                </div>
+              </div>
+
+              {/* Parked (Put aside) + Has-note toggles */}
+              <div className="fu-filter-row2">
+                <div>
+                  <div className="fu-filter-label">Parked</div>
+                  <button type="button" className={`fu-urgent-btn ${putAsideOnly ? 'on' : ''}`} aria-pressed={putAsideOnly}
+                    style={putAsideOnly ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : {}}
+                    onClick={() => setPutAsideOnly((v) => !v)}>🅿️ Put aside</button>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div className="fu-filter-label">Notes</div>
+                  <button type="button" className={`fu-urgent-btn ${hasNote ? 'on' : ''}`} aria-pressed={hasNote}
+                    style={hasNote ? { background: '#4f46e5', borderColor: '#4f46e5', color: '#fff' } : {}}
+                    onClick={() => setHasNote((v) => !v)}>📝 Has note</button>
                 </div>
               </div>
 
@@ -372,6 +403,9 @@ export default function Followups() {
                 <IcPlus size={16} /> Open order{unopened > 0 && <span className="fu-badge-count">{unopened}</span>}
               </button>
             </div>
+
+            {/* Live count of orders currently visible (updates with filters) */}
+            <div className="fu-count"><b>{list.length}</b> order{list.length === 1 ? '' : 's'} showing</div>
 
             {(() => {
               // Searching a tombstoned (deleted/done) number → report it, not
@@ -491,6 +525,27 @@ function MapGrid({ grid, byNum, tombstones, onTile }) {
         {[...FU_OPEN_STAGES, fuStage('ready_npd'), fuStage('order_fulfilled')].map((s) => <span key={s.key} className="fu-leg"><span className="fu-leg-dot" style={{ background: s.color }} />{s.label}</span>)}
         <span className="fu-leg"><span className="fu-leg-dot" style={{ background: '#111111' }} />Done &amp; cleared</span>
       </div>
+    </div>
+  );
+}
+
+// Notes list view — every order that has a diary note, scannable in one place.
+function NotesView({ followups, onOpen }) {
+  if (!followups.length) {
+    return <div className="empty"><div className="big">📝</div>No notes yet. Add one from an order’s detail.</div>;
+  }
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="fu-count"><b>{followups.length}</b> order{followups.length === 1 ? '' : 's'} with a note</div>
+      {followups.map((f) => (
+        <div key={f.id} className="card card-tight" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(f)}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <span style={{ fontWeight: 800 }}>Jewelkam · {f.jewelCamNumber}</span>
+            {f.nickname && <span className="faint" style={{ fontSize: 12.5 }}>{f.nickname}</span>}
+          </div>
+          <div className="fu2-note" style={{ marginTop: 6 }}>📝 {f.note}</div>
+        </div>
+      ))}
     </div>
   );
 }
