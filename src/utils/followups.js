@@ -59,7 +59,7 @@ export function fuStage(key) {
 // Where a non-AJKO order was processed.
 export const FU_CHANNELS = ['WhatsApp', 'Direct', 'Owner', 'Other'];
 // The only actions that can be logged.
-export const FU_ACTIONS = ['Called', 'Messaged', 'Asked Jaskirat', 'Asked Gurlal Singh', 'Visited'];
+export const FU_ACTIONS = ['Called', 'Messaged', 'Checked Jewelkam', 'Asked Jaskirat', 'Asked Gurlal Singh', 'Visited'];
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export function letterAt(i) { return LETTERS[i] || `#${i + 1}`; }

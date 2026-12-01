@@ -8,13 +8,51 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   toggleTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest,
+  createDeleteRequest, fuStage, FU_STAGES,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
 import { MetalBadge } from '../components/Badges';
 import { METAL_OPTIONS } from '../utils/format';
 import { IcBack } from '../components/Icons';
+
+// ---- Rich history timeline helpers (display-only) -------------------------
+const ACTION_ICON = {
+  Called: '📞', Messaged: '💬', 'Checked Jewelkam': '🔎',
+  'Asked Jaskirat': '🙋', 'Asked Gurlal Singh': '🙋', Visited: '📍',
+  'Order fulfilled': '🏆', 'Stage updated': '🔄', Deleted: '🗑️', Removed: '🚫',
+};
+const AVATAR_COLORS = ['#2F7FE4', '#8A4FD6', '#E9B21E', '#00B3B3', '#F0652F', '#2E9E3F', '#06C4E0', '#854D0E', '#EC4899', '#6366F1'];
+function avatarColor(name) {
+  const s = String(name || '?');
+  let h = 0;
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+function tsToMs(ts) {
+  if (ts == null) return null;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (ts.seconds != null) return ts.seconds * 1000;
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+function relDateTime(ts) {
+  const ms = tsToMs(ts);
+  if (ms == null) return '';
+  const d = new Date(ms);
+  const now = new Date();
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+  if (d.toDateString() === now.toDateString()) return `Today · ${time}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday · ${time}`;
+  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${time}`;
+}
+function eventIcon(h) {
+  if (h.source === 'ajko-sync') return ACTION_ICON['Stage updated'];
+  if (h.source === 'ajko-delete' || h.source === 'delete') return ACTION_ICON.Deleted;
+  return ACTION_ICON[h.action] || '•';
+}
 
 export default function FollowupDetail() {
   const { id } = useParams();
@@ -52,6 +90,44 @@ export default function FollowupDetail() {
     return '';
   }, [f, assignable]);
   const history = useMemo(() => [...((f && f.history) || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)), [f]);
+  // Rich timeline (DISPLAY-ONLY, derived — stores nothing). Walk history ascending
+  // to reconstruct each stage move's FROM stage (the item's prior stage), since
+  // only the TO stage is stored. Then enrich each entry with from/to keys + item
+  // name. Newest-first for render.
+  const timeline = useMemo(() => {
+    const itemsByLetter = {};
+    ((f && f.items) || []).forEach((it) => { itemsByLetter[it.letter] = it; });
+    const toKeyOf = (label) => {
+      const s = FU_STAGES.find((x) => x.label === String(label || '').trim());
+      return s ? s.key : null;
+    };
+    const asc = [...history].reverse();
+    const running = {}; // itemLetter -> current stage key
+    const enriched = asc.map((h) => {
+      let fromKey = null;
+      let toKey = null;
+      // ajko-sync result is "FromLabel → ToLabel" — both stages available.
+      if (h.result && h.result.includes('→') && h.source === 'ajko-sync') {
+        const [fl, tl] = h.result.split('→').map((s) => s.trim());
+        fromKey = toKeyOf(fl);
+        toKey = toKeyOf(tl);
+      }
+      // Otherwise the to-stage is the tail of stageChange ("A → ToLabel").
+      if (toKey == null && h.stageChange && h.stageChange.includes('→')) {
+        toKey = toKeyOf(h.stageChange.split('→').pop());
+      }
+      if (toKey != null) {
+        const lt = h.itemLetter;
+        if (fromKey == null && lt != null && running[lt] != null) fromKey = running[lt];
+        if (lt != null) running[lt] = toKey;
+      }
+      const it = h.itemLetter != null ? itemsByLetter[h.itemLetter] : null;
+      return {
+        ...h, fromKey, toKey, itemName: it ? it.name : '',
+      };
+    });
+    return enriched.reverse(); // newest first
+  }, [f, history]);
   const openTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => !t.done), [f]);
   const doneTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => t.done), [f]);
   // Item letters with a pending deletion request (staff → admin approval).
@@ -229,31 +305,58 @@ export default function FollowupDetail() {
           </>
         )}
 
-        {/* History */}
+        {/* History — rich vertical timeline (display only; reads existing fields) */}
         <div className="section-title">History</div>
-        {history.length === 0 && !f.createdAt ? (
+        {timeline.length === 0 && !f.createdAt ? (
           <p className="faint" style={{ fontSize: 13 }}>No actions logged yet.</p>
         ) : (
-          <div className="fu-timeline">
-            {history.map((h, i) => (
-              <div key={i} className="fu-event">
-                <div className="fu-event-head">
-                  <span className="fu-event-action">{h.action || 'Note'}</span>
-                  <span className="faint" style={{ fontSize: 13 }}>{formatDateTime(h.timestamp)}</span>
+          <div className="fu-tl">
+            {timeline.map((h, i) => {
+              const who = h.byName || h.by || 'System';
+              const to = h.toKey ? fuStage(h.toKey) : null;
+              const from = h.fromKey ? fuStage(h.fromKey) : null;
+              const showResult = h.result && h.source !== 'ajko-sync';
+              const label = h.action || (h.source === 'ajko-sync' ? 'Stage updated' : 'Note');
+              return (
+                <div key={i} className="fu-tl-row">
+                  <div className="fu-tl-rail">
+                    <span className="fu-tl-dot" style={{ background: avatarColor(who) }} title={who}>{initials(who)}</span>
+                  </div>
+                  <div className="fu-tl-card">
+                    <div className="fu-tl-top">
+                      <span className="fu-tl-chip">{eventIcon(h)} {label}</span>
+                      <span className="fu-tl-time">{relDateTime(h.timestamp)}</span>
+                    </div>
+                    <div className="fu-tl-who">
+                      <b>{who}</b>
+                      {h.itemLetter && (
+                        <span className="fu-tl-item">Item {h.itemLetter}{h.itemName ? ` · ${h.itemName}` : ''}</span>
+                      )}
+                    </div>
+                    {to && (
+                      <div className="fu-tl-move">
+                        {from && (
+                          <>
+                            <span className="fu-tl-stage" style={{ background: `${from.color}1a`, color: from.color }}>{from.label}</span>
+                            <span className="fu-tl-arrow">→</span>
+                          </>
+                        )}
+                        <span className="fu-tl-stage" style={{ background: `${to.color}1a`, color: to.color }}>{to.label}</span>
+                      </div>
+                    )}
+                    {showResult && <div className="fu-tl-note">“{h.result}”</div>}
+                  </div>
                 </div>
-                {h.result && <div className="fu-event-result">{h.result}</div>}
-                <div className="fu-meta" style={{ marginTop: 4 }}>
-                  <span>by {h.byName || h.by || '—'}</span>
-                  {h.itemLetter && <span className="chip spec-chip">item {h.itemLetter}</span>}
-                  {h.stageChange && <span className="chip spec-chip">{h.stageChange}</span>}
-                </div>
-              </div>
-            ))}
+              );
+            })}
             {f.createdAt && (
-              <div className="fu-event">
-                <div className="fu-event-head">
-                  <span className="fu-event-action">Order opened</span>
-                  <span className="faint" style={{ fontSize: 13 }}>{formatDateTime(f.createdAt)}</span>
+              <div className="fu-tl-row">
+                <div className="fu-tl-rail"><span className="fu-tl-dot muted">✦</span></div>
+                <div className="fu-tl-card">
+                  <div className="fu-tl-top">
+                    <span className="fu-tl-chip">🆕 Order opened</span>
+                    <span className="fu-tl-time">{relDateTime(f.createdAt)}</span>
+                  </div>
                 </div>
               </div>
             )}

@@ -837,6 +837,48 @@ body {
 .fu-event-action { font-weight: 800; font-size: 15.5px; color: var(--ink); }
 .fu-event-result { font-size: 15px; color: var(--ink-soft); margin-top: 4px; line-height: 1.5; }
 
+/* ===== Rich history timeline ========================================== */
+.fu-tl { display: flex; flex-direction: column; gap: 2px; }
+.fu-tl-row { display: grid; grid-template-columns: 34px 1fr; gap: 10px; position: relative; }
+/* connecting rail down the avatars */
+.fu-tl-rail { display: flex; justify-content: center; position: relative; }
+.fu-tl-rail::before {
+  content: ''; position: absolute; top: 0; bottom: -2px; left: 50%; width: 2px;
+  transform: translateX(-50%); background: var(--line);
+}
+.fu-tl-row:last-child .fu-tl-rail::before { bottom: auto; height: 17px; }
+.fu-tl-dot {
+  position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 800;
+  letter-spacing: .3px; box-shadow: 0 0 0 3px var(--card);
+}
+.fu-tl-dot.muted { background: var(--ink-faint); }
+.fu-tl-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; margin-bottom: 10px; box-shadow: var(--shadow);
+}
+.fu-tl-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fu-tl-chip {
+  display: inline-flex; align-items: center; gap: 5px; font-weight: 800; font-size: 13.5px;
+  color: var(--ink); background: var(--bg, #f5f5f4); border: 1px solid var(--line);
+  padding: 3px 9px; border-radius: 99px;
+}
+.fu-tl-time { font-size: 12px; color: var(--ink-faint); font-weight: 600; white-space: nowrap; }
+.fu-tl-who { font-size: 13.5px; color: var(--ink-soft); margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fu-tl-who b { color: var(--ink); font-weight: 700; }
+.fu-tl-item {
+  font-size: 12px; font-weight: 700; color: var(--ink-soft);
+  background: var(--primary-soft, #eef4fd); padding: 2px 8px; border-radius: 7px;
+}
+.fu-tl-move { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.fu-tl-stage { font-size: 12.5px; font-weight: 800; padding: 3px 9px; border-radius: 8px; }
+.fu-tl-arrow { color: var(--ink-faint); font-weight: 800; }
+.fu-tl-note {
+  margin-top: 8px; font-size: 14.5px; color: var(--ink); line-height: 1.5;
+  background: var(--primary-soft, #f3f6fb); border-left: 3px solid var(--line);
+  padding: 7px 11px; border-radius: 8px;
+}
+
 /* ===== Order Follow-up — tasks / nickname / urgent ===================== */
 .fu-title-sub { font-weight: 600; color: var(--ink-soft); }
 .fu-urgent-tag {
