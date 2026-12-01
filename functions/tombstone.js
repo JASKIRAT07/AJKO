@@ -40,8 +40,11 @@ const STORAGE_BUCKET = 'ajko-48799.firebasestorage.app';
 
 // ============================ SAFETY GATES ================================
 // MASTER ARM SWITCH for the daily SCHEDULE. false → schedule DRY-RUNS only
-// (logs, deletes nothing). Set true + redeploy to enable scheduled deletion.
-const ARMED = false;
+// (logs, deletes nothing). true → the daily run deletes qualifying orders.
+const ARMED = true;
+// Max orders deleted per run (reliability + bounded blast radius). A larger
+// backlog clears over subsequent daily runs.
+const MAX_PER_RUN = 50;
 // Guards the manual trigger. ?key=... required; ?commit=1 required to delete.
 const SWEEP_KEY = 'ajko-sweep-7f3k9q2x';
 // =========================================================================
@@ -243,8 +246,14 @@ async function runSweep({ commit }) {
     return summary;
   }
 
+  // Delete at most MAX_PER_RUN per run so one run can't time out mid-batch
+  // (which would leave an order half-deleted) and so any mistake is bounded.
+  // The daily schedule drains any backlog over the following days.
+  const batch = victims.slice(0, MAX_PER_RUN);
+  summary.processed = batch.length;
+  summary.remaining = victims.length - batch.length;
   const bucket = admin.storage().bucket(STORAGE_BUCKET);
-  for (const v of victims) {
+  for (const v of batch) {
     try {
       // 1) delete each linked AJKO order's media, then the order doc itself.
       for (const oid of v.ajkoOrderIds) {
