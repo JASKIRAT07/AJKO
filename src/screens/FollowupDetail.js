@@ -29,6 +29,10 @@ function avatarColor(name) {
   for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
+// Single avatar initial (matches the reference's one-letter dots).
+function avatarInitial(name) {
+  return String(name || '?').trim().charAt(0).toUpperCase() || '?';
+}
 function tsToMs(ts) {
   if (ts == null) return null;
   if (typeof ts === 'number') return ts;
@@ -305,59 +309,61 @@ export default function FollowupDetail() {
           </>
         )}
 
-        {/* History — rich vertical timeline (display only; reads existing fields) */}
+        {/* History — vertical timeline (display only; reads existing fields).
+            EVERY entry shows who + avatar, action chip, item, from→to (coloured),
+            result, time, and any extra stored field (task set). The "Opened"
+            entry also shows its actor + the order's due date. */}
         <div className="section-title">History</div>
         {timeline.length === 0 && !f.createdAt ? (
           <p className="faint" style={{ fontSize: 13 }}>No actions logged yet.</p>
         ) : (
-          <div className="fu-tl">
+          <div className="htl">
             {timeline.map((h, i) => {
               const who = h.byName || h.by || 'System';
               const to = h.toKey ? fuStage(h.toKey) : null;
               const from = h.fromKey ? fuStage(h.fromKey) : null;
+              const isAction = h.source === 'action' || (!h.source && h.action);
               const showResult = h.result && h.source !== 'ajko-sync';
               const label = h.action || (h.source === 'ajko-sync' ? 'Stage updated' : 'Note');
               return (
-                <div key={i} className="fu-tl-row">
-                  <div className="fu-tl-rail">
-                    <span className="fu-tl-dot" style={{ background: avatarColor(who) }} title={who}>{initials(who)}</span>
+                <div key={i} className="htl-entry">
+                  <span className="htl-dot" style={{ background: avatarColor(who) }} title={who}>{avatarInitial(who)}</span>
+                  <div className="htl-head">
+                    <span className="htl-name">{who}</span>
+                    <span className="htl-time">{relDateTime(h.timestamp)}</span>
                   </div>
-                  <div className="fu-tl-card">
-                    <div className="fu-tl-top">
-                      <span className="fu-tl-chip">{eventIcon(h)} {label}</span>
-                      <span className="fu-tl-time">{relDateTime(h.timestamp)}</span>
-                    </div>
-                    <div className="fu-tl-who">
-                      <b>{who}</b>
-                      {h.itemLetter && (
-                        <span className="fu-tl-item">Item {h.itemLetter}{h.itemName ? ` · ${h.itemName}` : ''}</span>
+                  <div className="htl-act">
+                    <span className={`htl-chip ${isAction ? 'htl-chip--action' : 'htl-chip--sys'}`}>{eventIcon(h)} {label}</span>
+                    {h.itemLetter && <span className="htl-sub">· Item {h.itemLetter}{h.itemName ? ` (${h.itemName})` : ''}</span>}
+                  </div>
+                  {to && (
+                    <div className="htl-move">
+                      {from && (
+                        <>
+                          <span className="htl-stage" style={{ color: from.color }}>{from.label}</span>
+                          <span className="htl-arrow">→</span>
+                        </>
                       )}
+                      <span className="htl-stage" style={{ color: to.color }}>{to.label}</span>
                     </div>
-                    {to && (
-                      <div className="fu-tl-move">
-                        {from && (
-                          <>
-                            <span className="fu-tl-stage" style={{ background: `${from.color}1a`, color: from.color }}>{from.label}</span>
-                            <span className="fu-tl-arrow">→</span>
-                          </>
-                        )}
-                        <span className="fu-tl-stage" style={{ background: `${to.color}1a`, color: to.color }}>{to.label}</span>
-                      </div>
-                    )}
-                    {showResult && <div className="fu-tl-note">“{h.result}”</div>}
-                  </div>
+                  )}
+                  {h.task && <p className="htl-extra">📌 Follow-up task set: {h.task}</p>}
+                  {showResult && <p className="htl-note">“{h.result}”</p>}
                 </div>
               );
             })}
             {f.createdAt && (
-              <div className="fu-tl-row">
-                <div className="fu-tl-rail"><span className="fu-tl-dot muted">✦</span></div>
-                <div className="fu-tl-card">
-                  <div className="fu-tl-top">
-                    <span className="fu-tl-chip">🆕 Order opened</span>
-                    <span className="fu-tl-time">{relDateTime(f.createdAt)}</span>
-                  </div>
+              <div className="htl-entry">
+                <span className="htl-dot" style={{ background: avatarColor('System') }} title="System">S</span>
+                <div className="htl-head">
+                  <span className="htl-name">System</span>
+                  <span className="htl-time">{relDateTime(f.createdAt)}</span>
                 </div>
+                <div className="htl-act">
+                  <span className="htl-chip htl-chip--opened">Opened</span>
+                  <span className="htl-sub">· order created for tracking</span>
+                </div>
+                {typeof f.dueMs === 'number' && <p className="htl-extra">Due {formatDate(f.dueMs)}</p>}
               </div>
             )}
           </div>

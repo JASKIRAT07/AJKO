@@ -282,7 +282,7 @@ function FollowupCard({ followup, todayReason: reason }) {
           <button type="button" className={`fu-chip-act ${pinnedToday ? 'pin on' : ''}`} aria-pressed={pinnedToday} disabled={busyPin} onClick={togglePin}>
             {pinnedToday ? '📌 In today' : '📌 Add to today'}
           </button>
-          <button type="button" className="fu-chip-act call" onClick={logCall}>📞 Log call</button>
+          <button type="button" className="fu-chip-act call" onClick={logCall}>📞 Take action</button>
         </div>
       )}
 
