@@ -1244,7 +1244,11 @@ export function planAutoOpen(followups, latestN) {
 }
 
 // Range opening (item 2): which numbers in [from..to] have no follow-up yet,
-// and how many already exist (skipped). Capped to avoid opening huge spans.
+// and how many already exist (skipped). "Exists" = ANY orderFollowups doc with
+// that number — a live card, a removed order, OR a tombstone (deleted/done) — so
+// tombstoned numbers are counted as already-handled and NEVER offered to open.
+// (Pass the full doc set, e.g. rawFollowups, not the tombstone-filtered list.)
+// Capped to avoid opening huge spans.
 export function planRange(followups, from, to) {
   const a = numOf(from); const b = numOf(to);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return { toOpen: [], skipped: 0, error: 'Enter valid FROM and TO numbers.' };

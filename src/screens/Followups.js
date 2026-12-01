@@ -455,7 +455,9 @@ export default function Followups() {
       </div>
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
-      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} log={(configDoc && configDoc.lastJewelCamLog) || []} onClose={() => setShowRange(false)} />}
+      {/* Plan source = rawFollowups (ALL docs incl. tombstones + removed), so a
+          deleted/tombstoned number counts as "already handled", never to-open. */}
+      {showRange && <RangePopup allDocs={rawFollowups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} log={(configDoc && configDoc.lastJewelCamLog) || []} onClose={() => setShowRange(false)} />}
       {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
@@ -467,10 +469,13 @@ export default function Followups() {
 // is FIXED in code at RANGE_FROM (not editable in the UI); the user only enters
 // the latest ("to") number. Each submission is recorded (who/number/when) and the
 // log is shown here for review.
-function RangePopup({ followups, assignee, actor, log, onClose }) {
+function RangePopup({ allDocs, assignee, actor, log, onClose }) {
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
-  const plan = useMemo(() => (to ? planRange(followups, RANGE_FROM, to) : { toOpen: [], skipped: 0 }), [followups, to]);
+  // planRange counts a number as "already exists" if ANY orderFollowups doc has
+  // it — live card, removed order, OR tombstone — so tombstoned numbers are never
+  // offered to open. (The write layer, autoOpenMissing, also skips existing docs.)
+  const plan = useMemo(() => (to ? planRange(allDocs, RANGE_FROM, to) : { toOpen: [], skipped: 0 }), [allDocs, to]);
   // Newest entries first.
   const entries = useMemo(() => [...(log || [])].sort((a, b) => (b.at || 0) - (a.at || 0)), [log]);
 
