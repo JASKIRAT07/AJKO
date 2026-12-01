@@ -87,7 +87,8 @@ async function makeThumbs(bucket, filePath, contentType) {
 
 // NEW uploads → both variants, automatically, beside their own original.
 exports.generateThumbnails = onObjectFinalized(
-  { bucket: STORAGE_BUCKET, memory: '512MiB', timeoutSeconds: 120 },
+  // The Storage trigger must live in the bucket's region (us-east1).
+  { bucket: STORAGE_BUCKET, region: 'us-east1', memory: '512MiB', timeoutSeconds: 120 },
   async (event) => {
     const filePath = event.data && event.data.name;
     const contentType = event.data && event.data.contentType;
