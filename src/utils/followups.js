@@ -408,7 +408,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
     ordersById, allOrderIds, supplierCodeOf, canMarkRemoved, seen,
   };
 
-  const createOps = []; // brand-new docs — no concurrent writer, safe to batch
+  const createCandidates = []; // groups that look NEW in the (possibly stale) snapshot
   const changedGroups = []; // existing docs that need a reconciling transaction
   const willMark = []; // order ids to record as synced, only after commit succeeds
   for (const g of Object.values(groups)) {
@@ -416,9 +416,30 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
     const existing = existingMap[g.id];
     if (!existing) {
       const pending = g.orders.filter((o) => !seen.has(o.id)).sort(byCreated);
-      if (!pending.length) continue;
+      if (pending.length) createCandidates.push({ g, pending });
+    } else if (reconcileGroupItems(existing.items || [], g, ctx).changed) {
+      // Probe on the snapshot only decides WHETHER to write; the real reconcile
+      // runs on fresh data inside the transaction below.
+      changedGroups.push(g);
+    }
+  }
+
+  let writes = 0;
+  // 1) "New" docs — but VERIFY absence INSIDE a transaction before writing. The
+  //    client snapshot (existingMap) can be empty/stale on load (the followups
+  //    subscription may not have arrived yet), and a blind b.set() here would
+  //    OVERWRITE an existing doc — wiping its urgent flag, history and items.
+  //    So we only create when the doc is truly absent server-side; if it already
+  //    exists we leave it untouched (the reconcile path handles it on the next
+  //    run, once the snapshot is correct).
+  for (const { g, pending } of createCandidates) {
+    // eslint-disable-next-line no-await-in-loop
+    const created = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'orderFollowups', g.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) return []; // already exists — NEVER overwrite
       const items = pending.map((o, i) => orderToItem(o, letterAt(i), supplierCodeOf(o.channelId)));
-      createOps.push((b) => b.set(doc(db, 'orderFollowups', g.id), {
+      tx.set(ref, {
         jewelCamNumber: g.num,
         items,
         dueDate: earliestDue(items),
@@ -430,24 +451,11 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         status: deriveStatus(items),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      }));
-      pending.forEach((o) => willMark.push(o.id));
-    } else if (reconcileGroupItems(existing.items || [], g, ctx).changed) {
-      // Probe on the snapshot only decides WHETHER to write; the real reconcile
-      // runs on fresh data inside the transaction below.
-      changedGroups.push(g);
-    }
-  }
-
-  let writes = 0;
-  // 1) Create brand-new docs (batched — no concurrent writer races a fresh doc).
-  if (createOps.length) {
-    for (let i = 0; i < createOps.length; i += 400) {
-      const batch = writeBatch(db);
-      createOps.slice(i, i + 400).forEach((fn) => fn(batch));
-      await batch.commit(); // eslint-disable-line no-await-in-loop
-    }
-    writes += createOps.length;
+      });
+      return pending.map((o) => o.id);
+    });
+    created.forEach((oid) => willMark.push(oid));
+    if (created.length) writes += 1;
   }
   // 2) Reconcile each changed existing doc in a TRANSACTION: re-read fresh so we
   //    never revert items/lastCheckedDate from a stale base, and append sync
