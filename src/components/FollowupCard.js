@@ -318,9 +318,6 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
       </div>
 
-      {/* Diary note preview (when present) — shared sticky-note chip */}
-      {followup.note && <NoteChip followup={followup} onClick={go} />}
-
       {/* Last action — the single most-recent history entry, timeline style */}
       {lastEntry && (
         <div className="fu2-last" onClick={go}>
@@ -352,6 +349,9 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         )}
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
+
+      {/* Diary note preview (when present) — sticky-note chip, below the buttons */}
+      {followup.note && <NoteChip followup={followup} onClick={go} />}
 
       {showAction && items[0] && (
         <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />
