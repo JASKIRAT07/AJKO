@@ -302,7 +302,7 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
           <div className="fu2-itemlines">
             {itemLines.map((il) => (
               <div key={il.letter} className="fu2-itemline" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                {il.imgUrl && <ThumbImage url={il.imgUrl} size="sm" alt="" className="fu2-thumb" />}
+                {il.imgUrl && <ThumbImage url={il.imgUrl} size="md" alt="" className="fu2-thumb" />}
                 <span className="fu2-itemtag">Item {il.letter}</span> <span className="fu2-ao">{il.text}</span>
                 {il.metal && <MetalBadge metal={il.metal} small />}
               </div>
@@ -310,7 +310,7 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
           </div>
         ) : (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {itemLines[0] && itemLines[0].imgUrl && <ThumbImage url={itemLines[0].imgUrl} size="sm" alt="" className="fu2-thumb" />}
+            {itemLines[0] && itemLines[0].imgUrl && <ThumbImage url={itemLines[0].imgUrl} size="md" alt="" className="fu2-thumb" />}
             <span className="fu2-ao">{singleAoSp}</span>
             {singleMetal && <MetalBadge metal={singleMetal} small />}
           </span>

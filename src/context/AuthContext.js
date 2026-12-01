@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'detail-polish-v131';
+export const AUTH_BUILD = 'card-img-landscape-v132';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);
