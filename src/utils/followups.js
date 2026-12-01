@@ -43,17 +43,21 @@ export const FU_OPEN_STAGES = FU_STAGES.filter((s) => !FU_TERMINAL.includes(s.ke
 // one on an AJKO item, the AJKO sync must NOT revert it.
 export const FU_TRACKER_ONLY = ['pk_order', 'on_hold', 'customer_cancelled'];
 
-// Every possible stage shown as a count box at the top. The last three are
-// display-only for now (no item is set to them yet).
-export const FU_BOX_STAGES = [
+// EVERY stage (the 7 pipeline + 3 tracker-only), in display order — used wherever
+// all stages must be selectable (e.g. the Take-action "Update stage" selector).
+export const FU_ALL_STAGES = [
   ...FU_STAGES,
   { key: 'pk_order', label: 'PK order', color: STAGE_COLORS.pk_order },
   { key: 'on_hold', label: 'On hold', color: STAGE_COLORS.on_hold },
   { key: 'customer_cancelled', label: 'Customer cancelled', color: STAGE_COLORS.customer_cancelled },
 ];
+// Every possible stage shown as a count box at the top.
+export const FU_BOX_STAGES = FU_ALL_STAGES;
 
 export function fuStage(key) {
-  return FU_STAGES.find((s) => s.key === key) || FU_STAGES[0];
+  // Resolve against ALL 10 stages (incl. PK order / On hold / Customer cancelled)
+  // so a tracker-only stage renders with its own label + colour, not a default.
+  return FU_ALL_STAGES.find((s) => s.key === key) || FU_STAGES[0];
 }
 
 // Where a non-AJKO order was processed.

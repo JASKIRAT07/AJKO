@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
-  fuStage, FU_ACTIONS, FU_STAGES, FU_CHANNELS, logAction, jewelCamId,
+  fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
   setFollowupUrgent,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
@@ -100,7 +100,7 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
           <label>Update stage (optional)</label>
           <select className="select" value={newStage} onChange={(e) => setNewStage(e.target.value)}>
             <option value="">No change{item ? ` (now ${fuStage(item.stage).label})` : ''}</option>
-            {FU_STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            {FU_ALL_STAGES.map((s) => <option key={s.key} value={s.key} style={{ color: s.color }}>{s.label}</option>)}
           </select>
         </div>
 
