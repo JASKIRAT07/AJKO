@@ -9,6 +9,7 @@ import {
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
+  FU_ALL_STAGES, bulkChangeStage,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
@@ -108,6 +109,7 @@ export default function Followups() {
   const [vendorFilter, setVendorFilter] = useState(s0.vendorFilter || '');
   const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
+  const [showBulk, setShowBulk] = useState(false);
   // Today work-mode toggle (work on today's call list). Doesn't auto-lock filters.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
   const [putAsideOnly, setPutAsideOnly] = useState(!!s0.putAsideOnly); // show parked
@@ -274,6 +276,11 @@ export default function Followups() {
         {isAdmin && (
           <button type="button" className="btn btn-ghost fu-range-btn" onClick={() => setShowRange(true)} title="Open a range of orders">
             <IcPlus size={14} /> Range
+          </button>
+        )}
+        {isAdmin && (
+          <button type="button" className="btn btn-ghost fu-range-btn" onClick={() => setShowBulk(true)} title="Bulk status change">
+            ⇅ Bulk
           </button>
         )}
         <div className="fu-seg" style={{ padding: 2 }}>
@@ -458,6 +465,7 @@ export default function Followups() {
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
       {showRange && <RangePopup followups={followups} assignee={defaultAssignee} onClose={() => setShowRange(false)} />}
+      {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
     </div>
@@ -566,6 +574,120 @@ function NotesView({ followups, onOpen }) {
           <div className="fu2-note" style={{ marginTop: 6 }}>📝 {f.note}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// Bulk stage change — enter many Jewel Cam numbers, pick a stage, preview the
+// matches (and flag not-found), then apply. Each change goes through logAction's
+// safe transactional write + history. Admin only.
+function BulkStageModal({ followups, actor, onClose }) {
+  const [input, setInput] = useState('');
+  const [targetStage, setTargetStage] = useState('');
+  const [step, setStep] = useState('enter'); // enter | preview | done
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const parsed = useMemo(() => {
+    const nums = [...new Set(String(input).split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
+    const byNum = new Map();
+    followups.forEach((f) => { const n = String(f.jewelCamNumber || '').trim(); if (n) byNum.set(n, f); });
+    const matched = []; const notFound = [];
+    nums.forEach((n) => { const f = byNum.get(n); if (f) matched.push(f); else notFound.push(n); });
+    return { nums, matched, notFound };
+  }, [input, followups]);
+
+  const target = targetStage ? fuStage(targetStage) : null;
+  const willChange = parsed.matched.filter((f) => (f.activeItems || []).some((it) => it.stage !== targetStage));
+
+  const apply = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await bulkChangeStage(parsed.matched, targetStage, actor);
+      setResult({ ...r, notFound: parsed.notFound });
+      setStep('done');
+    } catch (e) { alert(`Bulk change failed: ${e.message || e}`); setBusy(false); }
+  };
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        {step === 'enter' && (
+          <>
+            <h3 style={{ marginTop: 0 }}>⇅ Bulk status change</h3>
+            <div className="field">
+              <label>Jewel Cam order numbers</label>
+              <textarea className="textarea" style={{ minHeight: 84 }} autoFocus value={input}
+                onChange={(e) => setInput(e.target.value)} placeholder="e.g. 3357, 3360 3362&#10;3365" />
+              <div className="faint" style={{ fontSize: 12, marginTop: 4 }}>Separate by comma, space, or new line.</div>
+            </div>
+            <div className="field">
+              <label>Change all to stage</label>
+              <select className="select" value={targetStage} onChange={(e) => setTargetStage(e.target.value)}>
+                <option value="">Choose a stage…</option>
+                {FU_ALL_STAGES.map((s) => <option key={s.key} value={s.key} style={{ color: s.color }}>{s.label}</option>)}
+              </select>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} disabled={!targetStage || !parsed.nums.length} onClick={() => setStep('preview')}>
+                Preview ({parsed.nums.length})
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === 'preview' && target && (
+          <>
+            <h3 style={{ marginTop: 0 }}>Confirm bulk change</h3>
+            <p className="faint" style={{ marginTop: -6, fontSize: 13 }}>
+              {willChange.length} order{willChange.length === 1 ? '' : 's'} → <b style={{ color: target.color }}>{target.label}</b>
+              {parsed.matched.length - willChange.length > 0 ? ` · ${parsed.matched.length - willChange.length} already there` : ''}
+            </p>
+            <div style={{ maxHeight: '44vh', overflowY: 'auto', margin: '8px 0' }}>
+              {parsed.matched.map((f) => {
+                const cur = fuStage(f.putAside ? 'put_aside' : f.repStage);
+                const same = (f.activeItems || []).every((it) => it.stage === targetStage);
+                return (
+                  <div key={f.id} className="card card-tight" style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8, opacity: same ? 0.5 : 1 }}>
+                    <span style={{ fontWeight: 800 }}>{f.jewelCamNumber}</span>
+                    {f.nickname && <span className="faint" style={{ fontSize: 12 }}>{f.nickname}</span>}
+                    <span style={{ marginLeft: 'auto', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ color: cur.color, fontWeight: 700 }}>{cur.label}</span>
+                      <span className="faint">→</span>
+                      <span style={{ color: target.color, fontWeight: 700 }}>{same ? '—' : target.label}</span>
+                    </span>
+                  </div>
+                );
+              })}
+              {parsed.notFound.length > 0 && (
+                <div className="card card-tight" style={{ marginTop: 4, background: 'rgba(239,68,68,.08)' }}>
+                  <div style={{ fontWeight: 800, color: '#dc2626', fontSize: 13 }}>⚠️ Not found ({parsed.notFound.length}) — will NOT change:</div>
+                  <div style={{ fontSize: 13, marginTop: 3 }}>{parsed.notFound.join(', ')}</div>
+                </div>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+              <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} disabled={busy} onClick={() => setStep('enter')}>Back</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || !willChange.length} onClick={apply}>
+                {busy ? 'Applying…' : `Confirm — change ${willChange.length}`}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === 'done' && result && (
+          <>
+            <h3 style={{ marginTop: 0 }}>✓ Done</h3>
+            <p style={{ fontSize: 14 }}>Changed <b>{result.ordersChanged}</b> order{result.ordersChanged === 1 ? '' : 's'} to <b style={{ color: target.color }}>{target.label}</b>.</p>
+            {result.notFound.length > 0 && (
+              <p className="faint" style={{ fontSize: 13 }}>Not found (unchanged): {result.notFound.join(', ')}</p>
+            )}
+            <button className="btn btn-primary btn-block" style={{ marginTop: 8 }} onClick={onClose}>Close</button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

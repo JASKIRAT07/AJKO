@@ -699,6 +699,30 @@ export async function logAction(followupId, {
   }
 }
 
+// Bulk stage change — move several orders to one stage at once. Reuses logAction
+// per active item, so each change is the SAME safe transactional write (arrayUnion
+// history, no stale-overwrite, AJKO order pushed for non-tracker-only stages) and
+// is logged with the actor + before→after. Items already at the target are
+// skipped. Returns { ordersChanged, itemsChanged }.
+export async function bulkChangeStage(followups, targetStage, actor) {
+  let ordersChanged = 0;
+  let itemsChanged = 0;
+  for (const f of followups || []) {
+    let any = false;
+    for (const it of (f.activeItems || [])) {
+      if (it.stage === targetStage) continue;
+      // eslint-disable-next-line no-await-in-loop
+      await logAction(f.id, {
+        action: 'Bulk stage change', result: '', itemLetter: it.letter, newStage: targetStage,
+      }, actor);
+      itemsChanged += 1;
+      any = true;
+    }
+    if (any) ordersChanged += 1;
+  }
+  return { ordersChanged, itemsChanged };
+}
+
 // Mark a follow-up task done / not-done. Done tasks stay on the doc (history).
 export async function toggleTask(followupId, taskId, done, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
