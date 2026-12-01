@@ -233,16 +233,19 @@ async function runSweep({ commit, ignoreAge = false, withMedia = false }) {
   const { victims, diag } = await scan(db, now, ignoreAge);
   const byNum = (a, b) => (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
   const summary = {
-    mode: commit ? 'COMMIT' : (ignoreAge ? 'DRY-RUN (age ignored)' : 'DRY-RUN'),
-    ageRequirement: ignoreAge ? 'LIFTED (reporting only — no commit)' : '7 full days',
+    mode: commit ? (ignoreAge ? 'COMMIT (age FORCED)' : 'COMMIT') : (ignoreAge ? 'DRY-RUN (age ignored)' : 'DRY-RUN'),
+    ageRequirement: ignoreAge ? 'LIFTED (one-time force)' : '7 full days',
     qualifying: victims.length,
     ajkoOrdersLinked: victims.reduce((s, v) => s + v.ajkoOrderIds.length, 0),
     numbers: victims.slice().sort(byNum).map((v) => v.number),
     details: victims.slice().sort(byNum).map((v) => ({ number: v.number, fulfilledDaysAgo: v.ageDays })),
     deleted: 0,
     storageDeleted: 0,
+    storageFailed: 0,
+    streamRequested: 0,
     streamDeleted: 0,
     tombstoned: 0,
+    failedOrders: [],
   };
 
   if (!commit) {
@@ -295,8 +298,9 @@ async function runSweep({ commit, ignoreAge = false, withMedia = false }) {
         const { storagePaths, streamUids } = await gatherOrderMedia(db, oid);
         for (const p of storagePaths) {
           try { await bucket.file(p).delete(); summary.storageDeleted += 1; }
-          catch (e) { logger.warn('tombstone storage delete failed', p, e.message || e); }
+          catch (e) { summary.storageFailed += 1; logger.warn('tombstone storage delete failed', p, e.message || e); }
         }
+        summary.streamRequested += streamUids.length;
         summary.streamDeleted += await deleteStreamUids(streamUids);
         await db.collection('orders').doc(oid).delete();
       }
@@ -309,9 +313,11 @@ async function runSweep({ commit, ignoreAge = false, withMedia = false }) {
       summary.tombstoned += 1;
       summary.deleted += 1;
     } catch (e) {
+      summary.failedOrders.push(v.number);
       logger.error('tombstone delete FAILED for', v.number, e);
     }
   }
+  summary.streamFailed = summary.streamRequested - summary.streamDeleted;
   logger.info(`tombstone COMMIT: deleted ${summary.deleted} order(s), ${summary.storageDeleted} storage file(s), ${summary.streamDeleted} video(s), ${summary.tombstoned} tombstone(s)`);
   return summary;
 }
@@ -337,8 +343,11 @@ exports.sweepFulfilledNow = onRequest(
     }
     try {
       const commit = String(req.query.commit || '') === '1';
-      // Age override is HONORED ONLY in dry-run — a commit always enforces 7 days.
-      const ignoreAge = !commit && String(req.query.all || '') === '1';
+      const forceAll = String(req.query.all || '') === '1';
+      // Lifting the 7-day gate on a COMMIT needs this explicit one-time token.
+      // The scheduled job never passes ?all/?force, so its 7-day rule is untouched.
+      const forceToken = String(req.query.force || '') === 'ERASE-FULFILLED-NOW-281';
+      const ignoreAge = forceAll && (!commit || forceToken);
       const withMedia = !commit && String(req.query.media || '') === '1';
       const summary = await runSweep({ commit, ignoreAge, withMedia });
       res.status(200).json(summary);
