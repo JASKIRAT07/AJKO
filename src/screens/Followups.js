@@ -106,15 +106,14 @@ export default function Followups() {
   // Today work-mode: a toggle (work on today's call list) + its Auto/Manual
   // sub-filter. Neither auto-locks any other filter when turned on.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
-  const [todaySub, setTodaySub] = useState(s0.todaySub || 'all'); // all | auto | manual
 
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode]);
 
   // Distinct vendors/suppliers across active items (for the vendor filter).
   const vendors = useMemo(() => [...new Set(
@@ -147,11 +146,7 @@ export default function Followups() {
     let out = activeFollowups;
     // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
     // orders outside today). No filter is auto-selected when Today turns on.
-    if (todayMode) {
-      out = out.filter((f) => todayReasons.has(f.id));
-      if (todaySub === 'auto') out = out.filter((f) => todayReasons.get(f.id).qualifies);
-      else if (todaySub === 'manual') out = out.filter((f) => todayReasons.get(f.id).manual);
-    }
+    if (todayMode) out = out.filter((f) => todayReasons.has(f.id));
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
@@ -187,7 +182,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub, todayReasons]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -278,18 +273,6 @@ export default function Followups() {
           <>
             {/* Filter area */}
             <div className="fu-filters">
-              {/* Today sub-filter — how each order got onto today's list. Only in
-                  Today mode; defaults to "All today" (nothing auto-locked). */}
-              {todayMode && (
-                <div className="fu-filter-block">
-                  <div className="fu-filter-label">Today — how added</div>
-                  <div className="fu-seg fu-seg--full">
-                    {[['all', 'All today'], ['auto', 'Auto-added'], ['manual', 'Manually added']].map(([k, l]) => (
-                      <button key={k} type="button" className={todaySub === k ? 'on' : ''} onClick={() => setTodaySub(k)}>{l}</button>
-                    ))}
-                  </div>
-                </div>
-              )}
               {/* Check status */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Check status</div>
@@ -475,6 +458,7 @@ function MapGrid({ grid, byNum, tombstones, onTile }) {
 }
 
 function NewOrderModal({ onClose, assignee }) {
+  const { profile } = useAuth();
   const [form, setForm] = useState({
     jewelCamNumber: '', itemName: '', dueDate: '', stage: 'new_order',
     nickname: '', channel: 'WhatsApp', supplierCode: '', metal: '',
@@ -491,7 +475,7 @@ function NewOrderModal({ onClose, assignee }) {
     if (!valid || busy) return;
     setBusy(true);
     try {
-      await addManualItem({ ...form, assignee });
+      await addManualItem({ ...form, assignee, actor: profile });
       onClose();
     } catch (e) {
       alert(`Could not open order: ${e.message || e}`);
@@ -504,6 +488,8 @@ function NewOrderModal({ onClose, assignee }) {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3 style={{ marginTop: 0 }}>Open a new order</h3>
 
+        <div className="field"><label>Nickname (optional)</label>
+          <input className="input" autoComplete="off" value={form.nickname} onChange={(e) => set('nickname', e.target.value)} placeholder="e.g. Sharma ji wedding" /></div>
         <div className="field"><label>Jewel Cam order number <span className="req">*</span></label>
           <input className="input" autoComplete="off" value={form.jewelCamNumber} onChange={(e) => set('jewelCamNumber', e.target.value)} placeholder="e.g. 1900" /></div>
         <div className="field"><label>Item name (optional)</label>
@@ -529,9 +515,6 @@ function NewOrderModal({ onClose, assignee }) {
               <input className="input" autoComplete="off" value={form.supplierCode} onChange={(e) => set('supplierCode', e.target.value)} placeholder="e.g. THG" /></div>
           </div>
         )}
-
-        <div className="field"><label>Nickname (optional)</label>
-          <input className="input" autoComplete="off" value={form.nickname} onChange={(e) => set('nickname', e.target.value)} placeholder="e.g. Sharma ji wedding" /></div>
 
         <p className="faint" style={{ fontSize: 12, marginTop: -2 }}>Assigned to {assignee.name} by default — change it inside the order.</p>
 

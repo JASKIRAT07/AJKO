@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  addFollowupToToday, removeFollowupFromToday, setFollowupUrgent, localYMD,
+  setFollowupUrgent,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
 import { useAuth } from '../context/AuthContext';
@@ -143,6 +143,36 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   );
 }
 
+// Mark-urgent popup — captures an optional short reason, then flags the order
+// urgent (stored with the marker's name for "⭐ marked urgent by [name]").
+function UrgentModal({ followup, actor, onClose }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await setFollowupUrgent(followup.id, true, actor, reason); onClose(); }
+    catch (e) { alert(`Could not mark urgent: ${e.message || e}`); setBusy(false); }
+  };
+  return createPortal(
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>⭐ Mark urgent · {followup.jewelCamNumber}</h3>
+        <p className="faint" style={{ marginTop: -6, fontSize: 13 }}>This puts the order on today’s list. Add a short reason (optional).</p>
+        <div className="field">
+          <label>Why is it urgent?</label>
+          <input className="input" autoComplete="off" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. customer called, needs it by Friday" autoFocus />
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Mark urgent'}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 // Due date → { date, sub (days left / overdue / status), color }.
 // Closed orders (fulfilled / Ready NPD / cancelled) aren't being worked, so they
 // never show "overdue" or a countdown — just the date, neutrally.
@@ -168,33 +198,28 @@ function FollowupCard({ followup, todayReason: reason }) {
   const stageColor = stage.color;
   const checked = followup.checkedToday;
   const [showAction, setShowAction] = useState(false);
-  const [busyPin, setBusyPin] = useState(false);
+  const [showUrgent, setShowUrgent] = useState(false);
   const [busyUrg, setBusyUrg] = useState(false);
-  // Pinned onto TODAY's list (for today only — the stamp carries the local day).
-  const pinnedToday = !!(followup.addedToday && followup.addedToday.date === localYMD());
 
-  const togglePin = async (e) => {
-    e.stopPropagation();
-    if (busyPin) return;
-    setBusyPin(true);
-    try {
-      if (pinnedToday) await removeFollowupFromToday(followup.id);
-      else await addFollowupToToday(followup.id, { ...profile, isAdmin });
-    } catch (err) { alert(`Could not update: ${err.message || err}`); }
-    setBusyPin(false);
-  };
-  const toggleUrgent = async (e) => {
+  // Marking urgent is open to any member (opens a reason popup). Un-marking is
+  // ADMIN-only; a non-admin tap just shows who marked it.
+  const onUrgentClick = async (e) => {
     e.stopPropagation();
     if (busyUrg) return;
+    if (!followup.urgent) { setShowUrgent(true); return; }
+    if (!isAdmin) {
+      alert(`⭐ Marked urgent by ${followup.urgentBy || '—'}${followup.urgentNote ? `: ${followup.urgentNote}` : ''}.\nOnly an admin can remove urgent.`);
+      return;
+    }
     setBusyUrg(true);
-    try { await setFollowupUrgent(followup.id, !followup.urgent); }
+    try { await setFollowupUrgent(followup.id, false, { ...profile, isAdmin }); }
     catch (err) { alert(`Could not update: ${err.message || err}`); }
     setBusyUrg(false);
   };
   const logCall = (e) => {
     e.stopPropagation();
     if (multi) { nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`); return; }
-    setShowAction(true); // single item → quick inline call + result
+    setShowAction(true); // single item → quick inline Take action
   };
   // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
   // The metal badge rides at the END of each item's own line (item-wise).
@@ -226,12 +251,10 @@ function FollowupCard({ followup, todayReason: reason }) {
           </div>
           <div className="fu2-itemname">{itemNamesLine}</div>
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
-          {reason && (
-            <span className={`today-pill today-pill--${reason.tone}`}>
-              {reason.reason}
-              {reason.manual && followup.addedToday?.byName ? ` · ${followup.addedToday.byName}` : ''}
-            </span>
+          {followup.urgent && (
+            <div className="fu-urgent-by">⭐ marked urgent by {followup.urgentBy || '—'}{followup.urgentNote ? `: ${followup.urgentNote}` : ''}</div>
           )}
+          {reason && <span className={`today-pill today-pill--${reason.tone}`}>{reason.reason}</span>}
         </div>
         <div className="fu2-head-r">
           {followup.status === 'complete'
@@ -269,25 +292,26 @@ function FollowupCard({ followup, todayReason: reason }) {
           </span>
         )}
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
-        <button className="btn fu2-open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
 
-      {/* Per-card quick actions — available everywhere (any member): mark urgent,
-          add to today, and (open orders) log a quick call. */}
-      {!followup.closed && (
-        <div className="fu2-quickrow" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className={`fu-chip-act ${followup.urgent ? 'urgent on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={toggleUrgent}>
+      {/* Card buttons: Urgent (left) · Take action (orange, middle) · Open (right) */}
+      <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
+        {!followup.closed && (
+          <button type="button" className={`fu2-btn fu2-btn--urgent ${followup.urgent ? 'on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={onUrgentClick}>
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
           </button>
-          <button type="button" className={`fu-chip-act ${pinnedToday ? 'pin on' : ''}`} aria-pressed={pinnedToday} disabled={busyPin} onClick={togglePin}>
-            {pinnedToday ? '📌 In today' : '📌 Add to today'}
-          </button>
-          <button type="button" className="fu-chip-act call" onClick={logCall}>📞 Take action</button>
-        </div>
-      )}
+        )}
+        {!followup.closed && (
+          <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}>📞 Take action</button>
+        )}
+        <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
+      </div>
 
       {showAction && items[0] && (
         <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />
+      )}
+      {showUrgent && (
+        <UrgentModal followup={followup} actor={{ ...profile, isAdmin }} onClose={() => setShowUrgent(false)} />
       )}
     </div>
   );

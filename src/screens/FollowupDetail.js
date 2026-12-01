@@ -20,7 +20,9 @@ import { IcBack } from '../components/Icons';
 const ACTION_ICON = {
   Called: '📞', Messaged: '💬', 'Checked Jewelkam': '🔎',
   'Asked Jaskirat': '🙋', 'Asked Gurlal Singh': '🙋', Visited: '📍',
-  'Order fulfilled': '🏆', 'Stage updated': '🔄', Deleted: '🗑️', Removed: '🚫',
+  'Order fulfilled': '🏆', 'Ready NPD': '🟢', 'Stage updated': '🔄',
+  'Marked urgent': '⭐', 'Removed urgent': '☆', 'Details edited': '✏️',
+  'Nickname set': '🏷️', Assigned: '👤', Deleted: '🗑️', Removed: '🚫',
 };
 const AVATAR_COLORS = ['#2F7FE4', '#8A4FD6', '#E9B21E', '#00B3B3', '#F0652F', '#2E9E3F', '#06C4E0', '#854D0E', '#EC4899', '#6366F1'];
 function avatarColor(name) {
@@ -141,7 +143,7 @@ export default function FollowupDetail() {
 
   const onAssign = async (e) => {
     const u = assignable.find((x) => x.id === e.target.value);
-    try { await setFollowupAssignee(fid, u ? { id: u.id, name: u.name } : { id: '', name: '' }); } catch { /* non-fatal */ }
+    try { await setFollowupAssignee(fid, u ? { id: u.id, name: u.name } : { id: '', name: '' }, profile); } catch { /* non-fatal */ }
   };
 
   const onDeleteItem = async (it) => {
@@ -172,7 +174,7 @@ export default function FollowupDetail() {
     });
   };
   const saveEdit = async (letter) => {
-    try { await updateManualItem(fid, letter, edit); setEditing(null); }
+    try { await updateManualItem(fid, letter, edit, profile); setEditing(null); }
     catch (e) { alert(`Could not save: ${e.message || e}`); }
   };
 
@@ -352,20 +354,23 @@ export default function FollowupDetail() {
                 </div>
               );
             })}
-            {f.createdAt && (
-              <div className="htl-entry">
-                <span className="htl-dot" style={{ background: avatarColor('System') }} title="System">S</span>
-                <div className="htl-head">
-                  <span className="htl-name">System</span>
-                  <span className="htl-time">{relDateTime(f.createdAt)}</span>
+            {f.createdAt && (() => {
+              const openedBy = f.createdByName || f.createdBy || 'System';
+              return (
+                <div className="htl-entry">
+                  <span className="htl-dot" style={{ background: avatarColor(openedBy) }} title={openedBy}>{avatarInitial(openedBy)}</span>
+                  <div className="htl-head">
+                    <span className="htl-name">{openedBy}</span>
+                    <span className="htl-time">{relDateTime(f.createdAt)}</span>
+                  </div>
+                  <div className="htl-act">
+                    <span className="htl-chip htl-chip--opened">Opened</span>
+                    <span className="htl-sub">· order created for tracking</span>
+                  </div>
+                  {typeof f.dueMs === 'number' && <p className="htl-extra">Due {formatDate(f.dueMs)}</p>}
                 </div>
-                <div className="htl-act">
-                  <span className="htl-chip htl-chip--opened">Opened</span>
-                  <span className="htl-sub">· order created for tracking</span>
-                </div>
-                {typeof f.dueMs === 'number' && <p className="htl-extra">Due {formatDate(f.dueMs)}</p>}
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -377,13 +382,28 @@ export default function FollowupDetail() {
               onChange={(e) => setNick(e.target.value)} placeholder="e.g. Sharma ji wedding" />
             {nick !== (f.nickname || '') && (
               <button className="btn btn-primary" style={{ flex: '0 0 auto' }}
-                onClick={() => setFollowupNickname(fid, nick).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save</button>
+                onClick={() => setFollowupNickname(fid, nick, profile).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save</button>
             )}
           </div>
           <button type="button" className={`fu-urgent-toggle ${f.urgent ? 'on' : ''}`} style={{ marginTop: 10 }}
-            onClick={() => setFollowupUrgent(fid, !f.urgent).catch(() => {})}>
+            onClick={async () => {
+              try {
+                if (!f.urgent) {
+                  const reason = window.prompt('Why is it urgent? (optional)');
+                  if (reason === null) return; // cancelled
+                  await setFollowupUrgent(fid, true, { ...profile, isAdmin }, reason);
+                } else if (isAdmin) {
+                  await setFollowupUrgent(fid, false, { ...profile, isAdmin });
+                } else {
+                  alert(`⭐ Marked urgent by ${f.urgentBy || '—'}${f.urgentNote ? `: ${f.urgentNote}` : ''}.\nOnly an admin can remove urgent.`);
+                }
+              } catch (e) { alert(`Could not update: ${e.message || e}`); }
+            }}>
             ★ {f.urgent ? 'Urgent / Important' : 'Mark Urgent / Important'}
           </button>
+          {f.urgent && (
+            <div className="fu-urgent-by" style={{ marginTop: 6 }}>⭐ marked urgent by {f.urgentBy || '—'}{f.urgentNote ? `: ${f.urgentNote}` : ''}</div>
+          )}
         </div>
 
         {/* Assigned to — at the BOTTOM */}

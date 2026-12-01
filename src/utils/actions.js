@@ -36,7 +36,7 @@ export async function setStage(order, toStage, actor) {
   // Reaching Ready NPD marks the order complete on the Follow-up screen too.
   // Best-effort: never let a follow-up write fail or delay the stage change.
   if (toStage === 'ready_npd') {
-    markItemReadyNpdForOrder({ ...order, stage: toStage })
+    markItemReadyNpdForOrder({ ...order, stage: toStage }, actor)
       .catch((e) => console.error('Follow-up sync (Ready NPD) failed', e));
   }
   // Fulfilling from the Orders screen logs a REAL tracker entry (counts as

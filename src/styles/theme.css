@@ -776,8 +776,8 @@ body {
 
 /* Full-length Today toggle — violet→fuchsia identity, distinct from every stage */
 .today-toggle {
-  width: 100%; margin: 10px 0 2px; padding: 12px; border-radius: 14px;
-  font-size: 15px; font-weight: 800; letter-spacing: .2px; cursor: pointer;
+  width: 100%; margin: 8px 0 2px; padding: 7px; border-radius: 12px;
+  font-size: 14px; font-weight: 800; letter-spacing: .2px; cursor: pointer;
   border: 2px solid #8b5cf6; color: #8b5cf6; background: rgba(139, 92, 246, .10);
   transition: transform .1s ease, box-shadow .2s ease;
 }
@@ -800,19 +800,20 @@ body {
 .today-pill--soon { background: rgba(245, 158, 11, .18); color: #b45309; }
 .today-pill--manual { background: rgba(139, 92, 246, .14); color: #7c3aed; }
 
-/* Per-card quick actions (urgent / add-to-today / log call) */
-.fu2-quickrow { display: flex; gap: 8px; padding: 2px 14px 12px; flex-wrap: wrap; }
-.fu-chip-act {
-  flex: 1 1 auto; min-width: 92px; padding: 9px 10px; border-radius: 11px;
-  font-size: 13px; font-weight: 700; cursor: pointer;
+/* Per-card button row: Urgent · Take action (orange) · Open */
+.fu2-btnrow { display: flex; gap: 8px; padding: 2px 14px 12px; }
+.fu2-btn {
+  padding: 10px 8px; border-radius: 11px; font-size: 13.5px; font-weight: 800; cursor: pointer;
   border: 1.5px solid var(--line); background: var(--card); color: var(--ink-soft);
   transition: transform .1s ease;
 }
-.fu-chip-act:active { transform: scale(.97); }
-.fu-chip-act:disabled { opacity: .55; }
-.fu-chip-act.urgent.on { background: #ef4444; border-color: #ef4444; color: #fff; }
-.fu-chip-act.pin.on { background: #8b5cf6; border-color: #8b5cf6; color: #fff; }
-.fu-chip-act.call { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.fu2-btn:active { transform: scale(.97); }
+.fu2-btn:disabled { opacity: .55; }
+.fu2-btn--urgent { flex: 1; }
+.fu2-btn--urgent.on { background: #fef3c7; border-color: #f59e0b; color: #b45309; }
+.fu2-btn--take { flex: 1.4; background: #f97316; border-color: #f97316; color: #fff; }
+.fu2-btn--open { flex: 1; }
+.fu-urgent-by { font-size: 11.5px; font-weight: 700; color: #b45309; margin-top: 3px; }
 
 /* Search box + open-order badge */
 .fu-searchbox {

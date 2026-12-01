@@ -180,22 +180,16 @@ export function decorateFollowup(f) {
     attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
     nickname: f.nickname || '',
     urgent: !!f.urgent,
-    // Raw manual "added to today" stamp ({ date, by, byName, admin }) — the only
-    // NEW stored field for Today mode. Everything else is derived live.
-    addedToday: f.addedToday || null,
   };
 }
 
 // DERIVED (never stored): why an OPEN order belongs in "Today", or null if it
-// doesn't. It qualifies on its OWN merits when urgent, overdue, due today, or
-// due within the next 3 days — OR because a member manually "added to today" for
-// TODAY (which expires automatically the next day). Completed/cancelled/removed
-// orders (f.closed/f.removed) never qualify. Returns { qualifies, manual, admin,
-// reason, tone } for the pill tag and the Auto-vs-Manual sub-filter.
+// doesn't. Qualifies when URGENT (the manual mechanism — marking urgent puts it
+// on today's list), overdue, due today, or due within the next 3 days.
+// Completed/cancelled/removed orders never qualify. Returns { reason, tone } for
+// the pill tag.
 export function todayReason(f, now = new Date()) {
   if (!f || f.closed || f.removed) return null;
-  const manual = !!(f.addedToday && f.addedToday.date === localYMD(now));
-  const admin = manual && !!f.addedToday.admin;
   const urgent = !!f.urgent;
   let dueKind = null;
   let dueDays = null;
@@ -206,18 +200,13 @@ export function todayReason(f, now = new Date()) {
     else if (diff === 0) dueKind = 'due_today';
     else if (diff <= 3) { dueKind = 'due_soon'; dueDays = diff; }
   }
-  const qualifies = urgent || dueKind != null; // qualifies on its own merits
-  if (!qualifies && !manual) return null;
+  if (!urgent && dueKind == null) return null;
   let reason; let tone;
-  if (admin) { reason = '⭐ From admin'; tone = 'admin'; }
-  else if (urgent) { reason = '⭐ Urgent'; tone = 'urgent'; }
+  if (urgent) { reason = '⭐ Urgent'; tone = 'urgent'; }
   else if (dueKind === 'overdue') { reason = 'Overdue'; tone = 'overdue'; }
   else if (dueKind === 'due_today') { reason = 'Due today'; tone = 'today'; }
-  else if (dueKind === 'due_soon') { reason = `Due in ${dueDays}d`; tone = 'soon'; }
-  else { reason = 'Added to today'; tone = 'manual'; }
-  return {
-    qualifies, manual, admin, reason, tone,
-  };
+  else { reason = `Due in ${dueDays}d`; tone = 'soon'; }
+  return { reason, tone };
 }
 
 // ---- Mapping an AJKO order → a follow-up item ----------------------------
@@ -432,6 +421,7 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
         assignee: da.name || DEFAULT_ASSIGNEE_NAME,
         assigneeId: da.id || '',
         history: [],
+        createdBy: 'System', createdByName: 'System (auto-opened from AJKO)',
         lastCheckedDate: null,
         status: deriveStatus(items),
         createdAt: serverTimestamp(),
@@ -499,7 +489,7 @@ export function unopenedAjkoCount(orders, followups) {
 // Adds an item to the Jewel Cam order's follow-up doc (creating it if the
 // number is new). Every order open in Jewel Cam can live here.
 export async function addManualItem({
-  jewelCamNumber, itemName, dueDate, stage, channel, supplierCode, metal, nickname, assignee,
+  jewelCamNumber, itemName, dueDate, stage, channel, supplierCode, metal, nickname, assignee, actor,
 }) {
   const num = String(jewelCamNumber || '').trim();
   if (!num) throw new Error('Jewel Cam order number is required.');
@@ -553,6 +543,8 @@ export async function addManualItem({
       assignee: da.name || DEFAULT_ASSIGNEE_NAME,
       assigneeId: da.id || '',
       history: [],
+      createdBy: actor?.code || actor?.name || 'System',
+      createdByName: actor?.name || 'System',
       lastCheckedDate: null,
       status: deriveStatus(items),
       createdAt: serverTimestamp(),
@@ -667,43 +659,62 @@ export async function toggleTask(followupId, taskId, done, actor) {
   await updateDoc(ref, { tasks, updatedAt: serverTimestamp() });
 }
 
-// Optional manual nickname for an order (e.g. "Sharma ji wedding").
-export async function setFollowupNickname(followupId, nickname) {
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    nickname: String(nickname || '').trim(),
-    updatedAt: serverTimestamp(),
+// Helper: is this actor an admin? (used for admin-only guards).
+function isAdminActor(actor) {
+  return !!(actor && (actor.isAdmin || actor.role === 'admin'));
+}
+
+// Optional manual nickname for an order — logs the actor (multi-user audit).
+export async function setFollowupNickname(followupId, nickname, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const next = String(nickname || '').trim();
+    const prev = String(snap.data().nickname || '').trim();
+    const update = { nickname: next, updatedAt: serverTimestamp() };
+    if (next !== prev) {
+      update.history = arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: 'Nickname set', result: next ? `Nickname: “${next}”` : 'Nickname cleared',
+        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
+      });
+    }
+    tx.update(ref, update);
   });
 }
 
-// Urgent/Important flag.
-export async function setFollowupUrgent(followupId, urgent) {
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    urgent: !!urgent,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-// "Add to today" — the ONLY new stored field for Today mode. Stamped with the
-// local day so it auto-expires the next day, and with the adder (admin flag) so
-// Harpreet can see a boss/priority pin. Any team member may set it.
-export async function addFollowupToToday(followupId, actor) {
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    addedToday: {
-      date: localYMD(),
-      by: actor?.code || actor?.name || '',
-      byName: actor?.name || '',
-      admin: !!(actor?.isAdmin || actor?.role === 'admin'),
-      at: Date.now(),
-    },
-    updatedAt: serverTimestamp(),
-  });
-}
-
-// Un-pin from today (clears the stamp). Auto-qualifying orders still appear.
-export async function removeFollowupFromToday(followupId) {
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    addedToday: null,
-    updatedAt: serverTimestamp(),
+// Urgent flag — MARKING is open to any member (optional reason captured);
+// UN-MARKING is admin-only. Both write a history entry with the actor, and the
+// marker name + reason are stored for display ("⭐ marked urgent by [name]").
+export async function setFollowupUrgent(followupId, urgent, actor, reason) {
+  if (!urgent && !isAdminActor(actor)) throw new Error('Only an admin can remove urgent.');
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  const note = String(reason || '').trim();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const update = {
+      urgent: !!urgent,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: urgent ? 'Marked urgent' : 'Removed urgent',
+        result: urgent && note ? note : '',
+        stageChange: null, itemLetter: null, source: 'urgent', timestamp: now,
+      }),
+    };
+    if (urgent) {
+      update.urgentNote = note;
+      update.urgentBy = actor?.name || actor?.code || '';
+      update.urgentById = actor?.id || '';
+      update.urgentAt = now;
+    } else {
+      update.urgentNote = null; update.urgentBy = null; update.urgentById = null; update.urgentAt = null;
+    }
+    tx.update(ref, update);
   });
 }
 
@@ -711,50 +722,42 @@ export async function removeFollowupFromToday(followupId) {
 // that order's follow-up item complete (Ready NPD) too, so the two screens stay
 // in sync. Best-effort and forward-only — never blocks the order's stage change.
 // Only admin/team reach this (per the stage's transition roles), who can write.
-export async function markItemReadyNpdForOrder(order) {
+export async function markItemReadyNpdForOrder(order, actor) {
   const num = String(order?.storeOrderNo || '').trim();
   if (!num || !order?.id) return;
   const ref = doc(db, 'orderFollowups', jewelCamId(num));
   const now = Date.now();
+  const mkEntry = (letter) => ({
+    by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+    action: 'Ready NPD', result: '',
+    stageChange: `${letter} → ${fuStage(FU_DONE).label}`, itemLetter: letter,
+    source: 'action', timestamp: now,
+  });
   const snap = await getDoc(ref);
 
   if (snap.exists()) {
     const data = snap.data();
     const base = data.items || [];
     let found = false;
+    let letter = null;
     let items = base.map((it) => {
-      if (it.orderId === order.id) { found = true; return { ...it, stage: FU_DONE, lastCheckedDate: now }; }
+      if (it.orderId === order.id) { found = true; letter = it.letter; return { ...it, stage: FU_DONE, lastCheckedDate: now }; }
       return it;
     });
     if (!found) {
+      letter = letterAt(base.length);
       items = [...base, {
-        letter: letterAt(base.length),
-        name: order.itemName || '—',
-        stage: FU_DONE,
-        channel: 'AJKO',
-        supplierCode: '',
-        source: 'ajko',
-        orderId: order.id,
-        appOrderNo: order.appOrderNo || '',
-        dueDate: null,
-        lastCheckedDate: now,
+        letter, name: order.itemName || '—', stage: FU_DONE, channel: 'AJKO', supplierCode: '',
+        source: 'ajko', orderId: order.id, appOrderNo: order.appOrderNo || '', dueDate: null, lastCheckedDate: now,
       }];
     }
     await updateDoc(ref, {
-      items, status: deriveStatus(items), lastCheckedDate: now, updatedAt: serverTimestamp(),
+      items, history: arrayUnion(mkEntry(letter)), status: deriveStatus(items), lastCheckedDate: now, updatedAt: serverTimestamp(),
     });
   } else {
     const items = [{
-      letter: 'A',
-      name: order.itemName || '—',
-      stage: FU_DONE,
-      channel: 'AJKO',
-      supplierCode: '',
-      source: 'ajko',
-      orderId: order.id,
-      appOrderNo: order.appOrderNo || '',
-      dueDate: null,
-      lastCheckedDate: now,
+      letter: 'A', name: order.itemName || '—', stage: FU_DONE, channel: 'AJKO', supplierCode: '',
+      source: 'ajko', orderId: order.id, appOrderNo: order.appOrderNo || '', dueDate: null, lastCheckedDate: now,
     }];
     await setDoc(ref, {
       jewelCamNumber: num,
@@ -762,7 +765,9 @@ export async function markItemReadyNpdForOrder(order) {
       dueDate: null,
       assignee: DEFAULT_ASSIGNEE_NAME,
       assigneeId: '',
-      history: [],
+      history: [mkEntry('A')],
+      createdBy: actor?.code || actor?.name || 'System',
+      createdByName: actor?.name || 'System',
       lastCheckedDate: now,
       status: deriveStatus(items),
       createdAt: serverTimestamp(),
@@ -851,22 +856,34 @@ export async function markItemFulfilledForOrder(order, actor) {
 // they are not editable here.
 export async function updateManualItem(followupId, itemLetter, {
   name, channel, supplierCode, dueDate, metal,
-}) {
+}, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) throw new Error('Order not found.');
-  const items = (snap.data().items || []).map((it) => {
-    if (it.letter !== itemLetter || it.source === 'ajko') return it;
-    const patch = { ...it };
-    if (name !== undefined) patch.name = name.trim();
-    if (channel !== undefined) patch.channel = channel;
-    if (supplierCode !== undefined) patch.supplierCode = supplierCode;
-    if (metal !== undefined) patch.metal = metal;
-    if (dueDate !== undefined) patch.dueDate = dueDate ? new Date(dueDate).getTime() : null;
-    return patch;
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const items = (snap.data().items || []).map((it) => {
+      if (it.letter !== itemLetter || it.source === 'ajko') return it;
+      const patch = { ...it };
+      if (name !== undefined) patch.name = name.trim();
+      if (channel !== undefined) patch.channel = channel;
+      if (supplierCode !== undefined) patch.supplierCode = supplierCode;
+      if (metal !== undefined) patch.metal = metal;
+      if (dueDate !== undefined) patch.dueDate = dueDate ? new Date(dueDate).getTime() : null;
+      return patch;
+    });
+    const ds = items.map((it) => it.dueDate).filter((x) => typeof x === 'number');
+    tx.update(ref, {
+      items,
+      dueDate: ds.length ? Math.min(...ds) : null,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: 'Details edited', result: `Item ${itemLetter} details updated`,
+        stageChange: null, itemLetter, source: 'edit', timestamp: now,
+      }),
+    });
   });
-  const ds = items.map((it) => it.dueDate).filter((x) => typeof x === 'number');
-  await updateDoc(ref, { items, dueDate: ds.length ? Math.min(...ds) : null, updatedAt: serverTimestamp() });
 }
 
 // Item-wise delete (soft, two-way). Marks THIS tracker item deleted — kept for
@@ -959,12 +976,17 @@ export async function rejectDeleteRequest(reqId, actor) {
   });
 }
 
-// Set (or clear) the order-level assignee.
-export async function setFollowupAssignee(followupId, { id, name }) {
+// Set (or clear) the order-level assignee — logs the actor.
+export async function setFollowupAssignee(followupId, { id, name }, actor) {
   await updateDoc(doc(db, 'orderFollowups', followupId), {
     assigneeId: id || '',
     assignee: name || '',
     updatedAt: serverTimestamp(),
+    history: arrayUnion({
+      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+      action: 'Assigned', result: name ? `Assigned to ${name}` : 'Assignee cleared',
+      stageChange: null, itemLetter: null, source: 'edit', timestamp: Date.now(),
+    }),
   });
 }
 
@@ -1038,6 +1060,7 @@ export async function autoOpenMissing(toOpen, assignee) {
     assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
     assigneeId: (assignee && assignee.id) || '',
     history: [],
+    createdBy: 'System', createdByName: 'System (series placeholder)',
     lastCheckedDate: null,
     status: 'open',
     autoOpened: true,
@@ -1079,6 +1102,7 @@ export async function openSeriesNumber(num, assignee) {
     assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
     assigneeId: (assignee && assignee.id) || '',
     history: [],
+    createdBy: 'System', createdByName: 'System (series placeholder)',
     lastCheckedDate: null,
     status: 'open',
     autoOpened: true,
