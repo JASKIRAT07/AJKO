@@ -71,6 +71,45 @@ function audioExt(type = '') {
   return 'webm';
 }
 
+// ---- Thumbnail referencing (Resize-Images extension output) ---------------
+// The extension writes each resized copy BESIDE its own original, with a size
+// suffix, e.g.  orders/abc.jpg → orders/abc_100x100.jpg  (same folder, same base
+// name). The thumbnail path is derived PURELY from the image's OWN path, so a
+// thumbnail is always that exact image's smaller copy — never matched to an
+// order by index/array/position, so images can never cross-wire between orders.
+// Order documents and their image URLs are NOT touched; thumbnails are resolved
+// at read time only. Falls back to the ORIGINAL url if a thumbnail isn't there.
+export const THUMB_SIZES = { sm: '100x100', md: '400x400' }; // must match the extension config
+
+function storagePathFromUrl(url) {
+  try {
+    const u = new URL(String(url));
+    const m = u.pathname.match(/\/o\/(.+)$/);
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Derive the Storage path of a size variant from the original's own path.
+export function thumbPathFor(originalUrlOrPath, size = 'sm') {
+  const suffix = THUMB_SIZES[size] || THUMB_SIZES.sm;
+  const path = String(originalUrlOrPath || '').startsWith('http')
+    ? storagePathFromUrl(originalUrlOrPath) : String(originalUrlOrPath || '');
+  if (!path) return null;
+  return path.replace(/(\.[^./]+)$/, `_${suffix}$1`); // insert _WxH before the extension
+}
+
+// Resolve a download URL for the requested size OF THE SAME IMAGE. Returns the
+// original url if the thumbnail doesn't exist (e.g. before backfill). Async
+// because each variant carries its own download token.
+export async function thumbUrl(originalUrl, size = 'sm') {
+  const thumbPath = thumbPathFor(originalUrl, size);
+  if (!thumbPath) return originalUrl;
+  try { return await getDownloadURL(ref(storage, thumbPath)); }
+  catch { return originalUrl; } // not generated yet / not accessible → use original
+}
+
 export async function uploadBlob(blob, folder = 'voice') {
   const path = `${folder}/${Date.now()}_${Math.round(Math.random() * 1e6)}.${audioExt(blob.type)}`;
   const r = ref(storage, path);
