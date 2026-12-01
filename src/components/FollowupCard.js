@@ -37,7 +37,13 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   );
   const [procChannel, setProcChannel] = useState((item && item.channel) || 'WhatsApp');
   const [procSupplier, setProcSupplier] = useState((item && item.supplierCode) || '');
-  const movingToProcessed = !!item && item.stage === 'new_order' && !!newStage && newStage !== 'new_order';
+  // A DIRECT move to a DONE stage (Order fulfilled / Customer cancelled) does
+  // NOT need processing details — the order is delivered/cancelled, not being
+  // processed. Where-processed + due date (+ supplier) stay OPTIONAL there; the
+  // in-progress stages keep them compulsory.
+  const DONE_STAGES_NO_DETAILS = ['order_fulfilled', 'customer_cancelled'];
+  const movingToProcessed = !!item && item.stage === 'new_order' && !!newStage
+    && newStage !== 'new_order' && !DONE_STAGES_NO_DETAILS.includes(newStage);
   // Already has all three? Then don't re-ask — the item is ready to process.
   const hasAllDetails = !!item
     && typeof item.dueDate === 'number'
