@@ -24,6 +24,9 @@ const VIEWS = [
   { key: 'checked', label: 'Checked' },
 ];
 const GRID_CAP = 3000; // max tiles rendered (keeps the grid snappy)
+// Combined "In vendor's hands" filter — the three stages where the order is with
+// the vendor (for calling). Selected via the special stageKey 'in_vendor'.
+const IN_VENDOR_STAGES = ['team_processed', 'vendor_processed', 'vendor_ready'];
 
 export default function Followups() {
   const { profile, isAdmin, isTeam } = useAuth();
@@ -186,7 +189,8 @@ export default function Followups() {
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
-    if (stageKey) out = out.filter((f) => f.repStage === stageKey);
+    if (stageKey === 'in_vendor') out = out.filter((f) => IN_VENDOR_STAGES.includes(f.repStage));
+    else if (stageKey) out = out.filter((f) => f.repStage === stageKey);
     if (view === 'pending') out = out.filter((f) => f.status === 'open' && (!f.checkedToday || f.attention));
     if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
     const q = search.trim().toLowerCase();
@@ -356,6 +360,10 @@ export default function Followups() {
               {/* Stage-wise filter */}
               <div className="pill-row fu-stage-chips">
                 <button className={`chip ${!stageKey ? 'chip-active' : ''}`} onClick={() => setStageKey('')}>All stages</button>
+                {/* Combined: the three "with the vendor" stages, for calling */}
+                <button className={`chip ${stageKey === 'in_vendor' ? 'chip-active' : ''}`}
+                  style={stageKey === 'in_vendor' ? { background: '#6366f1', borderColor: '#6366f1', color: '#fff' } : {}}
+                  onClick={() => setStageKey(stageKey === 'in_vendor' ? '' : 'in_vendor')}>🤝 In vendor’s hands</button>
                 {[...FU_OPEN_STAGES, fuStage('ready_npd'), fuStage('order_fulfilled')].map((s) => (
                   <button key={s.key} className={`chip ${stageKey === s.key ? 'chip-active' : ''}`}
                     style={stageKey === s.key ? { background: s.color, borderColor: s.color, color: '#fff' } : {}}
