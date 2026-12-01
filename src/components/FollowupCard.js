@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { MetalBadge } from './Badges';
 import ThumbImage from './ThumbImage';
+import { NoteChip } from './NoteBlock';
 
 const PUT_ASIDE = { label: 'Put aside', color: STAGE_COLORS.put_aside };
 
@@ -317,10 +318,8 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
       </div>
 
-      {/* Diary note preview (when present) */}
-      {followup.note && (
-        <div className="fu2-note" onClick={go}>📝 {followup.note}</div>
-      )}
+      {/* Diary note preview (when present) — shared sticky-note chip */}
+      {followup.note && <NoteChip followup={followup} onClick={go} />}
 
       {/* Last action — the single most-recent history entry, timeline style */}
       {lastEntry && (

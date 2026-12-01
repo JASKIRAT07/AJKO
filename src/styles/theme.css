@@ -768,26 +768,26 @@ body {
 /* ===== Today work-mode =============================================== */
 /* Bar (~60%) + on/off toggle (~40%) on ONE line; ~80% of prior height */
 .today-row { display: flex; align-items: stretch; gap: 8px; margin-bottom: 2px; }
-.today-bar { flex: 1 1 60%; min-width: 0; border-color: rgba(139, 92, 246, .45); padding: 8px 12px; }
+.today-bar { flex: 1 1 60%; min-width: 0; border-color: rgba(46, 158, 63, .45); padding: 8px 12px; }
 .fu-progress-wrap.today-bar .fu-progress-head { margin-bottom: 6px; }
-.today-bar-label { font-size: 13px; font-weight: 800; color: #8b5cf6; letter-spacing: .2px; }
+.today-bar-label { font-size: 13px; font-weight: 800; color: #1f8a3b; letter-spacing: .2px; }
 .today-bar-count { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
-.today-bar-count b { font-family: var(--font-mono); color: #8b5cf6; font-size: 15px; }
+.today-bar-count b { font-family: var(--font-mono); color: #1f8a3b; font-size: 15px; }
 .today-prog { height: 8px; }
-.today-fill { background: linear-gradient(90deg, #6366f1, #d946ef) !important; }
+.today-fill { background: linear-gradient(90deg, #E9B21E, #2E9E3F) !important; }
 
-/* Today on/off toggle — violet→fuchsia identity, sits in the ~40% */
+/* Today on/off toggle — gold→green identity, sits in the ~40% */
 .today-toggle {
   flex: 0 0 40%; margin: 0; padding: 6px 8px; border-radius: 12px;
   font-size: 13px; font-weight: 800; letter-spacing: .2px; cursor: pointer; white-space: nowrap;
-  border: 2px solid #8b5cf6; color: #8b5cf6; background: rgba(139, 92, 246, .10);
+  border: 2px solid #2E9E3F; color: #1f8a3b; background: rgba(46, 158, 63, .10);
   display: flex; align-items: center; justify-content: center; text-align: center;
   transition: transform .1s ease, box-shadow .2s ease;
 }
 .today-toggle.on {
   color: #fff; border-color: transparent;
-  background: linear-gradient(90deg, #6366f1, #d946ef);
-  box-shadow: 0 4px 14px rgba(168, 85, 247, .3);
+  background: linear-gradient(90deg, #E9B21E, #2E9E3F);
+  box-shadow: 0 4px 14px rgba(46, 158, 63, .3);
 }
 .today-toggle:active { transform: scale(.985); }
 
@@ -841,11 +841,56 @@ body {
   flex: 0 0 auto; background: var(--line);
 }
 
-/* Diary note preview on the card */
-.fu2-note {
-  display: block; font-size: 13px; color: #4338ca; background: rgba(79, 70, 229, .08);
-  border-radius: 9px; padding: 6px 10px; margin: 2px 14px 8px; line-height: 1.35;
+/* ---- Diary notes: shared "sticky note" style (cards + detail + notes list) --
+   Amber block + gold left border + 📝 icon, so notes stand out consistently
+   everywhere. Author avatar uses that user's assigned colour. */
+.note-chip {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: #FFF8E6; border-left: 3px solid #E9B21E; border-radius: 8px;
+  padding: 7px 10px; margin: 2px 14px 8px; cursor: pointer;
+}
+.note-chip-ic { font-size: 13px; line-height: 1.25; flex: 0 0 auto; }
+.note-chip-body { flex: 1; min-width: 0; }
+.note-chip-text {
+  display: block; font-size: 13px; color: #5a4a12; line-height: 1.3;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.note-chip-meta { display: block; font-size: 10.5px; color: #a79668; margin-top: 2px; }
+.note-chip-meta b { font-weight: 800; }
+
+/* Full note block — detail view + notes list */
+.note-full {
+  background: #FFF8E6; border-left: 3px solid #E9B21E; border-radius: 10px;
+  padding: 10px 12px; margin: 6px 0 12px;
+}
+.note-full-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.note-full-ic { font-size: 13px; }
+.note-full-label { font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: #b1861a; }
+.note-full-text { font-size: 14px; color: #3f3413; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.note-full-meta {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; font-size: 11px; color: #a08b52;
+}
+.note-full-who { display: inline-flex; align-items: center; gap: 6px; }
+.note-full-who b { color: #6a5a1e; font-weight: 800; }
+.note-full-av {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  color: #fff; font-size: 9px; font-weight: 800; flex: 0 0 auto;
+}
+.note-full-time { color: #a08b52; font-weight: 600; }
+.note-full-edit { color: #b09a62; font-style: italic; }
+
+/* Notes list card header (number + status) */
+.note-list-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.note-list-num { font-weight: 800; }
+
+/* Defensive dark-mode tint (app is light-only today; harmless if OS is dark) */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='dark'] .note-chip,
+  :root[data-theme='dark'] .note-full { background: #3a3320; border-left-color: #E9B21E; }
+  :root[data-theme='dark'] .note-chip-text { color: #f4e6bf; }
+  :root[data-theme='dark'] .note-full-text { color: #f4e6bf; }
+  :root[data-theme='dark'] .note-full-who b { color: #f0dca0; }
 }
 
 /* Last-action summary on the card (compact timeline row) */

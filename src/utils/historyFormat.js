@@ -7,6 +7,7 @@ export const ACTION_ICON = {
   'Order fulfilled': '🏆', 'Ready NPD': '🟢', 'Stage updated': '🔄',
   'Marked urgent': '⭐', 'Removed urgent': '☆', 'Details edited': '✏️',
   'Nickname set': '🏷️', Assigned: '👤', 'Note updated': '📝',
+  'Note added': '📝', 'Note edited': '📝', 'Note cleared': '📝', Opened: '📂',
   'Put aside': '🅿️', 'Brought back': '↩️', Deleted: '🗑️', Removed: '🚫',
 };
 

@@ -13,7 +13,8 @@ import {
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
-import FollowupCard from '../components/FollowupCard';
+import FollowupCard, { FuChip } from '../components/FollowupCard';
+import { NoteBlockFull } from '../components/NoteBlock';
 import BottomNav from '../components/BottomNav';
 import CallScreen from '../components/CallScreen';
 import { usePhoneBridge } from '../hooks/usePhoneBridge';
@@ -265,7 +266,7 @@ export default function Followups() {
     if (tombstoneNums.has(n)) { alert(`Order ${n} — completed / deleted.`); return; }
     const f = byNum[n];
     const id = jewelCamId(String(n));
-    if (!f) { try { await openSeriesNumber(n, defaultAssignee); } catch (e) { /* non-fatal */ } }
+    if (!f) { try { await openSeriesNumber(n, defaultAssignee, { ...profile, isAdmin }); } catch (e) { /* non-fatal */ } }
     nav(`/followups/${encodeURIComponent(id)}`);
   };
 
@@ -449,7 +450,7 @@ export default function Followups() {
       </div>
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
-      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} onClose={() => setShowRange(false)} />}
+      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} onClose={() => setShowRange(false)} />}
       {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
@@ -457,7 +458,7 @@ export default function Followups() {
   );
 }
 
-function RangePopup({ followups, assignee, onClose }) {
+function RangePopup({ followups, assignee, actor, onClose }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -469,7 +470,7 @@ function RangePopup({ followups, assignee, onClose }) {
     if (!window.confirm(`Open ${plan.toOpen.length} new order${plan.toOpen.length > 1 ? 's' : ''} (${plan.lo}–${plan.hi}, New order, assigned ${assignee.name})?\n${plan.skipped} already exist and will be skipped.`)) return;
     setBusy(true);
     try {
-      const res = await autoOpenMissing(plan.toOpen, assignee);
+      const res = await autoOpenMissing(plan.toOpen, assignee, actor);
       alert(`Opened ${res.opened} order${res.opened === 1 ? '' : 's'}. Skipped ${res.skipped} already-existing.`);
       onClose();
     } catch (e) { alert(`Could not open: ${e.message || e}`); setBusy(false); }
@@ -551,12 +552,13 @@ function NotesView({ followups, onOpen }) {
     <div style={{ marginTop: 12 }}>
       <div className="fu-count"><b>{followups.length}</b> order{followups.length === 1 ? '' : 's'} with a note</div>
       {followups.map((f) => (
-        <div key={f.id} className="card card-tight" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(f)}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontWeight: 800 }}>Jewelkam · {f.jewelCamNumber}</span>
-            {f.nickname && <span className="faint" style={{ fontSize: 12.5 }}>{f.nickname}</span>}
+        <div key={f.id} className="card card-tight note-list-card" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(f)}>
+          <div className="note-list-head">
+            <span className="note-list-num">Jewelkam · {f.jewelCamNumber}</span>
+            <FuChip stageKey={f.repStage} small />
           </div>
-          <div className="fu2-note" style={{ marginTop: 6 }}>📝 {f.note}</div>
+          {f.nickname && <div className="faint" style={{ fontSize: 12.5, marginTop: 2 }}>{f.nickname}</div>}
+          <NoteBlockFull followup={f} />
         </div>
       ))}
     </div>

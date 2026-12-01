@@ -12,6 +12,7 @@ import {
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
+import { NoteBlockFull } from '../components/NoteBlock';
 import { MetalBadge } from '../components/Badges';
 import { METAL_OPTIONS } from '../utils/format';
 import { IcBack } from '../components/Icons';
@@ -74,8 +75,11 @@ export default function FollowupDetail() {
     const enriched = asc.map((h) => {
       let fromKey = null;
       let toKey = null;
+      // Prefer the explicitly-captured stage keys (newer entries store these).
+      if (h.toStage) toKey = h.toStage;
+      if (h.fromStage) fromKey = h.fromStage;
       // ajko-sync result is "FromLabel → ToLabel" — both stages available.
-      if (h.result && h.result.includes('→') && h.source === 'ajko-sync') {
+      if (toKey == null && h.result && h.result.includes('→') && h.source === 'ajko-sync') {
         const [fl, tl] = h.result.split('→').map((s) => s.trim());
         fromKey = toKeyOf(fl);
         toKey = toKeyOf(tl);
@@ -90,8 +94,9 @@ export default function FollowupDetail() {
         if (lt != null) running[lt] = toKey;
       }
       const it = h.itemLetter != null ? itemsByLetter[h.itemLetter] : null;
+      // Prefer the name captured at the time of the action (item may be renamed/removed since).
       return {
-        ...h, fromKey, toKey, itemName: it ? it.name : '',
+        ...h, fromKey, toKey, itemName: h.itemName || (it ? it.name : ''),
       };
     });
     return enriched.reverse(); // newest first
@@ -338,6 +343,7 @@ export default function FollowupDetail() {
 
         {/* Diary note — a standing free-text note about this order (one per order) */}
         <div className="section-title">Note (diary)</div>
+        {f.note && <NoteBlockFull followup={f} />}
         <div className="card card-tight" style={{ marginBottom: 12 }}>
           <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 68 }}
             placeholder="Standing note about this order — e.g. ask Papaji about the stone, customer wants before Diwali" />

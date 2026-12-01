@@ -628,6 +628,8 @@ export async function logAction(followupId, {
     const data = snap.data();
     orderSync = null;
     let stageChange = null;
+    let fromStage = null; let toStage = null; // captured before→after (keys)
+    const itemName = ((data.items || []).find((it) => it.letter === itemLetter) || {}).name || '';
     // Per-item: only the acted item's last-checked is refreshed, so an order is
     // "checked today" only once EVERY item has had an action logged today.
     const items = (data.items || []).map((it) => {
@@ -635,6 +637,7 @@ export async function logAction(followupId, {
       const patch = { ...it, lastCheckedDate: now };
       if (newStage && it.stage !== newStage) {
         patch.stage = newStage;
+        fromStage = it.stage; toStage = newStage; // BEFORE → AFTER
         stageChange = `${it.letter} → ${fuStage(newStage).label}`;
         if (it.source === 'ajko' && it.orderId) orderSync = { orderId: it.orderId, stage: newStage };
       }
@@ -672,6 +675,9 @@ export async function logAction(followupId, {
       action: action || '',
       result: result || '',
       stageChange,
+      fromStage,
+      toStage,
+      itemName,
       task: taskNote,
       itemLetter: itemLetter || null,
       source: 'action', // a real Take action — this is what marks "checked today"
@@ -755,7 +761,9 @@ export async function setFollowupNickname(followupId, nickname, actor) {
     if (next !== prev) {
       update.history = arrayUnion({
         by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-        action: 'Nickname set', result: next ? `Nickname: “${next}”` : 'Nickname cleared',
+        action: 'Nickname set',
+        result: next ? `Nickname: “${next}”` : 'Nickname cleared',
+        field: 'nickname', fromValue: prev, toValue: next,
         stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
       });
     }
@@ -821,17 +829,37 @@ export async function setFollowupNote(followupId, note, actor) {
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error('Order not found.');
-    const prev = String(snap.data().note || '').trim();
+    const data = snap.data();
+    const prev = String(data.note || '').trim();
     if (next === prev) return; // no change
-    tx.update(ref, {
+    const whoName = actor?.name || actor?.code || '';
+    const whoId = actor?.id || '';
+    const isFirst = !prev; // creating a note where none existed
+    const update = {
       note: next,
       updatedAt: serverTimestamp(),
       history: arrayUnion({
-        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-        action: 'Note updated', result: next ? `Note: “${next}”` : 'Note cleared',
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: whoId,
+        action: isFirst ? 'Note added' : (next ? 'Note edited' : 'Note cleared'),
+        result: next ? `Note: “${next}”` : 'Note cleared',
+        field: 'note', fromValue: prev, toValue: next,
         stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
       }),
-    });
+    };
+    if (!next) {
+      // Note cleared — drop the note metadata too.
+      update.note = '';
+      update.noteBy = null; update.noteById = null; update.noteAt = null;
+      update.noteEditedBy = null; update.noteEditedById = null; update.noteEditedAt = null;
+    } else if (isFirst || !data.noteBy) {
+      // First author (or back-filling an old note that had no author recorded).
+      update.noteBy = whoName; update.noteById = whoId; update.noteAt = now;
+      update.noteEditedBy = null; update.noteEditedById = null; update.noteEditedAt = null;
+    } else {
+      // Edit of an existing authored note — keep the original author, stamp the editor.
+      update.noteEditedBy = whoName; update.noteEditedById = whoId; update.noteEditedAt = now;
+    }
+    tx.update(ref, update);
   });
 }
 
@@ -844,10 +872,11 @@ export async function markItemReadyNpdForOrder(order, actor) {
   if (!num || !order?.id) return;
   const ref = doc(db, 'orderFollowups', jewelCamId(num));
   const now = Date.now();
-  const mkEntry = (letter) => ({
+  const mkEntry = (letter, fromStage, itemName) => ({
     by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
     action: 'Ready NPD', result: '',
-    stageChange: `${letter} → ${fuStage(FU_DONE).label}`, itemLetter: letter,
+    stageChange: `${letter} → ${fuStage(FU_DONE).label}`, fromStage: fromStage || null, toStage: FU_DONE,
+    itemName: itemName || '', itemLetter: letter,
     source: 'action', timestamp: now,
   });
   const snap = await getDoc(ref);
@@ -857,19 +886,22 @@ export async function markItemReadyNpdForOrder(order, actor) {
     const base = data.items || [];
     let found = false;
     let letter = null;
+    let fromStage = null;
+    let itemName = '';
     let items = base.map((it) => {
-      if (it.orderId === order.id) { found = true; letter = it.letter; return { ...it, stage: FU_DONE, lastCheckedDate: now }; }
+      if (it.orderId === order.id) { found = true; letter = it.letter; fromStage = it.stage; itemName = it.name; return { ...it, stage: FU_DONE, lastCheckedDate: now }; }
       return it;
     });
     if (!found) {
       letter = letterAt(base.length);
+      itemName = order.itemName || '—';
       items = [...base, {
         letter, name: order.itemName || '—', stage: FU_DONE, channel: 'AJKO', supplierCode: '',
         source: 'ajko', orderId: order.id, appOrderNo: order.appOrderNo || '', dueDate: null, lastCheckedDate: now,
       }];
     }
     await updateDoc(ref, {
-      items, history: arrayUnion(mkEntry(letter)), status: deriveStatus(items), lastCheckedDate: now, updatedAt: serverTimestamp(),
+      items, history: arrayUnion(mkEntry(letter, fromStage, itemName)), status: deriveStatus(items), lastCheckedDate: now, updatedAt: serverTimestamp(),
     });
   } else {
     const items = [{
@@ -882,7 +914,7 @@ export async function markItemReadyNpdForOrder(order, actor) {
       dueDate: null,
       assignee: DEFAULT_ASSIGNEE_NAME,
       assigneeId: '',
-      history: [mkEntry('A')],
+      history: [mkEntry('A', null, order.itemName || '—')],
       createdBy: actor?.code || actor?.name || 'System',
       createdByName: actor?.name || 'System',
       lastCheckedDate: now,
@@ -904,13 +936,14 @@ export async function markItemFulfilledForOrder(order, actor) {
   if (!num || !order?.id) return;
   const ref = doc(db, 'orderFollowups', jewelCamId(num));
   const now = Date.now();
-  const mkEntry = (letter) => ({
+  const mkEntry = (letter, fromStage, itemName) => ({
     by: actor?.code || actor?.name || 'system',
     byName: actor?.name || '',
     byId: actor?.id || '',
     action: 'Order fulfilled',
     result: 'Order marked fulfilled.',
     stageChange: `${letter} → ${fuStage('order_fulfilled').label}`,
+    fromStage: fromStage || null, toStage: 'order_fulfilled', itemName: itemName || '',
     task: null,
     itemLetter: letter,
     source: 'action',
@@ -935,17 +968,19 @@ export async function markItemFulfilledForOrder(order, actor) {
       const base = snap.data().items || [];
       let found = false;
       let letter = null;
+      let fromStage = null;
+      let itemName = '';
       let items = base.map((it) => {
         if (it.orderId === order.id) {
-          found = true; letter = it.letter;
+          found = true; letter = it.letter; fromStage = it.stage; itemName = it.name;
           return { ...it, stage: 'order_fulfilled', lastCheckedDate: now };
         }
         return it;
       });
-      if (!found) { letter = letterAt(base.length); items = [...base, newItem(letter)]; }
+      if (!found) { letter = letterAt(base.length); itemName = order.itemName || '—'; items = [...base, newItem(letter)]; }
       tx.update(ref, {
         items,
-        history: arrayUnion(mkEntry(letter)),
+        history: arrayUnion(mkEntry(letter, fromStage, itemName)),
         status: deriveStatus(items),
         lastCheckedDate: now,
         updatedAt: serverTimestamp(),
@@ -958,7 +993,7 @@ export async function markItemFulfilledForOrder(order, actor) {
         dueDate: null,
         assignee: DEFAULT_ASSIGNEE_NAME,
         assigneeId: '',
-        history: [mkEntry('A')],
+        history: [mkEntry('A', null, order.itemName || '—')],
         lastCheckedDate: now,
         status: deriveStatus(items),
         createdAt: serverTimestamp(),
@@ -979,14 +1014,21 @@ export async function updateManualItem(followupId, itemLetter, {
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error('Order not found.');
+    // Capture field-level before→after for every field actually changed.
+    const changes = [];
+    const dueLabel = (ms) => (typeof ms === 'number' && ms ? new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
     const items = (snap.data().items || []).map((it) => {
       if (it.letter !== itemLetter || it.source === 'ajko') return it;
       const patch = { ...it };
-      if (name !== undefined) patch.name = name.trim();
-      if (channel !== undefined) patch.channel = channel;
-      if (supplierCode !== undefined) patch.supplierCode = supplierCode;
-      if (metal !== undefined) patch.metal = metal;
-      if (dueDate !== undefined) patch.dueDate = dueDate ? new Date(dueDate).getTime() : null;
+      if (name !== undefined && name.trim() !== (it.name || '')) { changes.push({ field: 'Name', from: it.name || '—', to: name.trim() || '—' }); patch.name = name.trim(); }
+      if (channel !== undefined && channel !== (it.channel || '')) { changes.push({ field: 'Where', from: it.channel || '—', to: channel || '—' }); patch.channel = channel; }
+      if (supplierCode !== undefined && supplierCode !== (it.supplierCode || '')) { changes.push({ field: 'SP code', from: it.supplierCode || '—', to: supplierCode || '—' }); patch.supplierCode = supplierCode; }
+      if (metal !== undefined && metal !== (it.metal || '')) { changes.push({ field: 'Metal', from: it.metal || '—', to: metal || '—' }); patch.metal = metal; }
+      if (dueDate !== undefined) {
+        const nextDue = dueDate ? new Date(dueDate).getTime() : null;
+        if (nextDue !== (typeof it.dueDate === 'number' ? it.dueDate : null)) { changes.push({ field: 'Due date', from: dueLabel(it.dueDate), to: dueLabel(nextDue) }); }
+        patch.dueDate = nextDue;
+      }
       return patch;
     });
     const ds = items.map((it) => it.dueDate).filter((x) => typeof x === 'number');
@@ -996,8 +1038,11 @@ export async function updateManualItem(followupId, itemLetter, {
       updatedAt: serverTimestamp(),
       history: arrayUnion({
         by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-        action: 'Details edited', result: `Item ${itemLetter} details updated`,
-        stageChange: null, itemLetter, source: 'edit', timestamp: now,
+        action: 'Details edited',
+        result: changes.length
+          ? `Item ${itemLetter}: ${changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join('; ')}`
+          : `Item ${itemLetter} details updated`,
+        changes, stageChange: null, itemLetter, source: 'edit', timestamp: now,
       }),
     });
   });
@@ -1093,17 +1138,29 @@ export async function rejectDeleteRequest(reqId, actor) {
   });
 }
 
-// Set (or clear) the order-level assignee — logs the actor.
+// Set (or clear) the order-level assignee — transactional, logs the actor and
+// the before→after assignee name (no change = no history entry).
 export async function setFollowupAssignee(followupId, { id, name }, actor) {
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    assigneeId: id || '',
-    assignee: name || '',
-    updatedAt: serverTimestamp(),
-    history: arrayUnion({
-      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-      action: 'Assigned', result: name ? `Assigned to ${name}` : 'Assignee cleared',
-      stageChange: null, itemLetter: null, source: 'edit', timestamp: Date.now(),
-    }),
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  const next = name || '';
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const prev = snap.data().assignee || '';
+    if (next === prev && (id || '') === (snap.data().assigneeId || '')) return; // no change
+    tx.update(ref, {
+      assigneeId: id || '',
+      assignee: next,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: 'Assigned',
+        result: next ? (prev ? `Assignee ${prev} → ${next}` : `Assigned to ${next}`) : `Assignee cleared (was ${prev || '—'})`,
+        field: 'assignee', fromValue: prev, toValue: next,
+        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
+      }),
+    });
   });
 }
 
@@ -1163,11 +1220,13 @@ export function planRange(followups, from, to) {
 // Create a "New order" placeholder for each missing number. NO-OVERLAP: a fresh
 // existence check right before writing guarantees we never overwrite or
 // duplicate an existing order. Returns { opened, skipped }.
-export async function autoOpenMissing(toOpen, assignee) {
+export async function autoOpenMissing(toOpen, assignee, actor) {
   if (!toOpen || !toOpen.length) return { opened: 0, skipped: 0 };
   const snap = await getDocs(collection(db, 'orderFollowups'));
   const present = new Set(snap.docs.map((d) => d.id));
   const nums = toOpen.filter((n) => !present.has(jewelCamId(String(n)))); // skip any that now exist
+  const whoCode = actor?.code || actor?.name || 'System';
+  const whoName = actor?.name || 'System';
   const placeholder = {
     items: [{
       letter: 'A', name: '', stage: 'new_order', channel: '', supplierCode: '',
@@ -1176,8 +1235,7 @@ export async function autoOpenMissing(toOpen, assignee) {
     dueDate: null,
     assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
     assigneeId: (assignee && assignee.id) || '',
-    history: [],
-    createdBy: 'System', createdByName: 'System (series placeholder)',
+    createdBy: whoCode, createdByName: whoName,
     lastCheckedDate: null,
     status: 'open',
     autoOpened: true,
@@ -1191,6 +1249,11 @@ export async function autoOpenMissing(toOpen, assignee) {
       batch.set(doc(db, 'orderFollowups', jewelCamId(numStr)), {
         jewelCamNumber: numStr,
         ...placeholder,
+        history: [{
+          by: whoCode, byName: whoName === 'System' ? '' : whoName, byId: actor?.id || '',
+          action: 'Opened', result: `Opened ${numStr} (range)`,
+          stageChange: null, itemLetter: 'A', source: 'open', timestamp: Date.now(),
+        }],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1203,12 +1266,14 @@ export async function autoOpenMissing(toOpen, assignee) {
 
 // Open ONE bare number on demand (grid "grey tile" tap) — create-if-absent,
 // never overwrite. Returns the doc id.
-export async function openSeriesNumber(num, assignee) {
+export async function openSeriesNumber(num, assignee, actor) {
   const numStr = String(num).trim();
   const id = jewelCamId(numStr);
   const ref = doc(db, 'orderFollowups', id);
   const snap = await getDoc(ref);
   if (snap.exists()) return id; // already exists — do nothing
+  const whoCode = actor?.code || actor?.name || 'System';
+  const whoName = actor?.name || 'System';
   await setDoc(ref, {
     jewelCamNumber: numStr,
     items: [{
@@ -1218,8 +1283,12 @@ export async function openSeriesNumber(num, assignee) {
     dueDate: null,
     assignee: (assignee && assignee.name) || DEFAULT_ASSIGNEE_NAME,
     assigneeId: (assignee && assignee.id) || '',
-    history: [],
-    createdBy: 'System', createdByName: 'System (series placeholder)',
+    history: [{
+      by: whoCode, byName: whoName === 'System' ? '' : whoName, byId: actor?.id || '',
+      action: 'Opened', result: `Opened ${numStr}`,
+      stageChange: null, itemLetter: 'A', source: 'open', timestamp: Date.now(),
+    }],
+    createdBy: whoCode, createdByName: whoName,
     lastCheckedDate: null,
     status: 'open',
     autoOpened: true,
