@@ -335,6 +335,21 @@ function reconcileGroupItems(baseItems, g, ctx) {
         return { ...it, removed: true, removedAt: Date.now() };
       }
       const o = ordersById[it.orderId];
+      // Orphaned by a NUMBER CHANGE — the order still exists but its Jewel Cam
+      // number changed, so it now belongs to a DIFFERENT card. Remove the stale
+      // item from THIS (old) card so the order lives in exactly one card.
+      if (canMarkRemoved && o && !it.removed && !it.deleted) {
+        const curId = jewelCamId(String(o.storeOrderNo || '').trim());
+        if (curId && curId !== g.id) {
+          changed = true;
+          histEntries.push({
+            by: 'System', byName: '', byId: '',
+            action: 'Removed', result: `${it.appOrderNo || `item ${it.letter}`} moved to Jewel Cam ${o.storeOrderNo} — removed from this (old) card.`,
+            stageChange: null, itemLetter: it.letter, source: 'ajko-delete', timestamp: Date.now(),
+          });
+          return { ...it, removed: true, removedAt: Date.now() };
+        }
+      }
       if (o && !it.removed && !it.deleted) {
         // Item 2: mirror EVERY AJKO change into the tracker item — stage, item
         // name, supplier/channel code, due date, AO number. EXCEPT a tracker-only
@@ -418,6 +433,22 @@ export async function ensureAjkoFollowups(orders, existingMap, supplierCodeOf, s
   const ctx = {
     ordersById, allOrderIds, supplierCodeOf, canMarkRemoved, seen,
   };
+
+  // Also VISIT existing cards that hold active AJKO items but have no CURRENT
+  // order grouped under them — e.g. the order's Jewel Cam number changed (or it
+  // was deleted), leaving a stale item on the OLD card. Without this, that card
+  // is never reconciled and the orphan lingers (the order appears in two cards).
+  // Add a synthetic empty group so the loop cleans it. Admin sessions only
+  // (canMarkRemoved) do structural removals.
+  if (canMarkRemoved) {
+    Object.keys(existingMap || {}).forEach((id) => {
+      if (id === FU_CONFIG_ID || groups[id]) return;
+      const ex = existingMap[id];
+      if (!ex || ex.tombstone) return;
+      const hasActiveAjko = (ex.items || []).some((it) => it.source === 'ajko' && it.orderId && !it.removed && !it.deleted);
+      if (hasActiveAjko) groups[id] = { id, num: ex.jewelCamNumber || id, orders: [] };
+    });
+  }
 
   const createCandidates = []; // groups that look NEW in the (possibly stale) snapshot
   const changedGroups = []; // existing docs that need a reconciling transaction

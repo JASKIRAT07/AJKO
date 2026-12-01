@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'thumb-ref-helper-v123';
+export const AUTH_BUILD = 'orphan-card-fix-v124';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);
