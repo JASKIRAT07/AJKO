@@ -819,6 +819,12 @@ body {
 .fu-count { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin: 6px 2px 8px; }
 .fu-count b { color: var(--ink); font-family: var(--font-mono); }
 
+/* Small item thumbnail on tracker cards (lazy 100px variant) */
+.fu2-thumb {
+  width: 34px; height: 34px; border-radius: 7px; object-fit: cover;
+  flex: 0 0 auto; background: var(--line);
+}
+
 /* Diary note preview on the card */
 .fu2-note {
   display: block; font-size: 13px; color: #4338ca; background: rgba(79, 70, 229, .08);

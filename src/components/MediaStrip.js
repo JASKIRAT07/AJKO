@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import ThumbImage from './ThumbImage';
 
 // Fullscreen image with double-tap / double-click + pinch zoom and pan.
 // Two iOS/Safari pitfalls are handled:
@@ -139,12 +140,13 @@ export default function MediaStrip({ media = [], single, onItemClick }) {
           return isVideo
             ? <video key={i} src={url} controls playsInline preload="metadata" onClick={(e) => open(e, { url, isVideo })} />
             : (
-              <img
+              // Display the 400px variant (light + fast); the full image is only
+              // loaded in the zoom lightbox. Falls back to the original if missing.
+              <ThumbImage
                 key={i}
-                src={url}
+                url={url}
+                size="md"
                 alt={`media ${i + 1}`}
-                loading="lazy"
-                decoding="async"
                 onClick={(e) => open(e, { url, isVideo })}
                 onError={(e) => { e.currentTarget.style.opacity = '0'; }}
               />

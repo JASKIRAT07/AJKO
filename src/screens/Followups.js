@@ -170,6 +170,18 @@ export default function Followups() {
     return { total, done };
   }, [activeFollowups, todayReasons]);
 
+  // AJKO order id → its first image URL (for small item thumbnails on cards).
+  // Derived from the orders snapshot; never stored on the tracker item.
+  const imagesByOrderId = useMemo(() => {
+    const m = {};
+    (rawOrders || []).forEach((o) => {
+      const im = (o.images || [])[0];
+      const u = typeof im === 'string' ? im : (im && im.url);
+      if (u) m[o.id] = u;
+    });
+    return m;
+  }, [rawOrders]);
+
   // All orders that have a diary note (for the Notes list view), newest first.
   const notesList = useMemo(() => activeFollowups
     .filter((f) => f.note)
@@ -436,7 +448,7 @@ export default function Followups() {
                 </div>
               ) : (
                 list.map((f) => (
-                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} />
+                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} images={imagesByOrderId} />
                 ))
               );
             })()}

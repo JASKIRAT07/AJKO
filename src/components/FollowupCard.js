@@ -12,6 +12,7 @@ import {
 } from '../utils/historyFormat';
 import { useAuth } from '../context/AuthContext';
 import { MetalBadge } from './Badges';
+import ThumbImage from './ThumbImage';
 
 const PUT_ASIDE = { label: 'Put aside', color: STAGE_COLORS.put_aside };
 
@@ -194,7 +195,7 @@ function dueInfo(dueMs, closed) {
   return { date: formatDate(dueMs), sub, color };
 }
 
-function FollowupCard({ followup, todayReason: reason }) {
+function FollowupCard({ followup, todayReason: reason, images = {} }) {
   const nav = useNavigate();
   const { profile, isAdmin } = useAuth();
   const items = followup.activeItems || followup.items || [];
@@ -245,6 +246,7 @@ function FollowupCard({ followup, todayReason: reason }) {
   const itemLines = items.map((it) => ({
     letter: it.letter,
     metal: it.metal,
+    imgUrl: (it.source === 'ajko' && it.orderId) ? images[it.orderId] : null,
     text: (it.source === 'ajko'
       ? [it.appOrderNo, it.supplierCode].filter(Boolean).join(' · ')
       : [it.channel, it.supplierCode].filter(Boolean).join(' · ')) || '—',
@@ -299,6 +301,7 @@ function FollowupCard({ followup, todayReason: reason }) {
           <div className="fu2-itemlines">
             {itemLines.map((il) => (
               <div key={il.letter} className="fu2-itemline" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {il.imgUrl && <ThumbImage url={il.imgUrl} size="sm" alt="" className="fu2-thumb" />}
                 <span className="fu2-itemtag">Item {il.letter}</span> <span className="fu2-ao">{il.text}</span>
                 {il.metal && <MetalBadge metal={il.metal} small />}
               </div>
@@ -306,6 +309,7 @@ function FollowupCard({ followup, todayReason: reason }) {
           </div>
         ) : (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {itemLines[0] && itemLines[0].imgUrl && <ThumbImage url={itemLines[0].imgUrl} size="sm" alt="" className="fu2-thumb" />}
             <span className="fu2-ao">{singleAoSp}</span>
             {singleMetal && <MetalBadge metal={singleMetal} small />}
           </span>
