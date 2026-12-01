@@ -678,3 +678,9 @@ Object.assign(exports, require('./backfill'));
 // (manual, dry-run unless ?commit=1). Hard-deletes orders fulfilled 7+ days,
 // leaving a bare tombstone. Reuses CF_STREAM_TOKEN; touches no other function.
 Object.assign(exports, require('./tombstone'));
+
+// ---- 11. Image thumbnails — isolated module (self-managed, additive) --------
+// Registers generateThumbnails (Storage onFinalize → 100x100 + 400x400 beside
+// each original) + backfillThumbnails (key-gated). Per-file, path-derived; never
+// touches Firestore order docs. Replaces the deprecated Resize-Images extension.
+Object.assign(exports, require('./thumbnails'));
