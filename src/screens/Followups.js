@@ -14,7 +14,9 @@ import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
 import FollowupCard from '../components/FollowupCard';
 import BottomNav from '../components/BottomNav';
-import { IcSearch, IcPlus } from '../components/Icons';
+import CallScreen from '../components/CallScreen';
+import { usePhoneBridge } from '../hooks/usePhoneBridge';
+import { IcSearch, IcPlus, IcPhoneOutgoing } from '../components/Icons';
 
 const VIEWS = [
   { key: 'all', label: 'All' },
@@ -119,6 +121,28 @@ export default function Followups() {
   const vendors = useMemo(() => [...new Set(
     activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
   )].sort((a, b) => a.localeCompare(b)), [activeFollowups]);
+
+  // Vendor-call shortcut — REUSES the Do Calls phone-bridge (no new call system).
+  // The vendor filter value is a supplier/channel code; resolve it to that
+  // channel's DEFAULT vendor contact (same as Do Calls) so the user can call.
+  const {
+    call, duration, note: callNote, setNote: setCallNote, placing, minimized,
+    placeCall, hangup, minimize, expand,
+  } = usePhoneBridge();
+  const callVendor = useMemo(() => {
+    if (!vendorFilter) return null;
+    const ch = channels.find((c) => (c.code || '') === vendorFilter);
+    if (!ch) return null;
+    let v = ch.defaultVendorId ? users.find((u) => u.id === ch.defaultVendorId) : null;
+    if (!v) v = users.find((u) => u.role === 'vendor' && u.channelId === ch.id && u.isActive !== false);
+    return v || null;
+  }, [vendorFilter, channels, users]);
+  const onCallVendor = () => {
+    if (!callVendor || call || placing) return;
+    if (!callVendor.phone) { setCallNote(`${callVendor.code || callVendor.name} has no phone number on file (set it in Do Calls).`); return; }
+    setCallNote('');
+    placeCall(callVendor);
+  };
 
   // Today's call list (DERIVED, never stored): open orders that are urgent /
   // overdue / due today / due within 3 days, PLUS orders a member manually
@@ -314,13 +338,26 @@ export default function Followups() {
                 <MetalFilter value={metalFilter} onChange={setMetalFilter} />
               </div>
 
-              {/* Vendor-wise filter */}
+              {/* Vendor-wise filter + one-tap Call (reuses Do Calls) */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Vendor / supplier</div>
-                <select className="select" value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)}>
-                  <option value="">All vendors</option>
-                  {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <select className="select" style={{ flex: 1 }} value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)}>
+                    <option value="">All vendors</option>
+                    {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                  {vendorFilter && callVendor && (
+                    <button type="button" className="btn btn-primary" style={{ flex: '0 0 auto', gap: 6 }} disabled={!!call || placing} onClick={onCallVendor}>
+                      <IcPhoneOutgoing size={16} /> Call {callVendor.code || callVendor.name}
+                    </button>
+                  )}
+                </div>
+                {vendorFilter && !callVendor && (
+                  <div className="faint" style={{ fontSize: 11.5, marginTop: 4 }}>No vendor contact found for “{vendorFilter}” — add it in Do Calls.</div>
+                )}
+                {callNote && (
+                  <div className="faint" style={{ fontSize: 11.5, marginTop: 4, color: '#b45309' }}>{callNote}</div>
+                )}
               </div>
             </div>
 
@@ -367,6 +404,7 @@ export default function Followups() {
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
       {showRange && <RangePopup followups={followups} assignee={defaultAssignee} onClose={() => setShowRange(false)} />}
+      <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
     </div>
   );
