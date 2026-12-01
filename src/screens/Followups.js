@@ -9,8 +9,9 @@ import {
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
-  FU_ALL_STAGES, bulkChangeStage,
+  FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam,
 } from '../utils/followups';
+import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
 import FollowupCard, { FuChip } from '../components/FollowupCard';
@@ -47,6 +48,8 @@ export default function Followups() {
 
   // The reserved config doc is NOT a real order.
   const rawFollowups = useMemo(() => rawFollowupsAll.filter((f) => f.id !== FU_CONFIG_ID), [rawFollowupsAll]);
+  // The reserved config doc itself (holds latestJewelCam + the entry log).
+  const configDoc = useMemo(() => rawFollowupsAll.find((f) => f.id === FU_CONFIG_ID) || null, [rawFollowupsAll]);
 
   const supplierCodeOf = useMemo(() => {
     const map = {};
@@ -274,24 +277,26 @@ export default function Followups() {
     <div className="app-shell">
       <div className="topbar">
         <h1 style={{ flex: 1 }}>Order Tracker</h1>
-        {isAdmin && (
-          <button type="button" className="btn btn-ghost fu-range-btn" onClick={() => setShowRange(true)} title="Open a range of orders">
-            <IcPlus size={14} /> Range
-          </button>
-        )}
-        {isAdmin && (
-          <button type="button" className="btn btn-ghost fu-range-btn" onClick={() => setShowBulk(true)} title="Bulk status change">
-            ⇅ Bulk
-          </button>
-        )}
-        <div className="fu-seg" style={{ padding: 2 }}>
-          <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')} style={{ padding: '7px 12px' }}>List</button>
-          <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')} style={{ padding: '7px 12px' }}>Map</button>
-          <button type="button" className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')} style={{ padding: '7px 12px' }}>Notes</button>
+        <div className="fu-seg fu-mode-seg" style={{ padding: 2 }}>
+          <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')}>List</button>
+          <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')}>Map</button>
+          <button type="button" className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')}>Notes</button>
         </div>
       </div>
 
       <div className="screen screen-pad-bottom">
+        {/* Daily actions — "Last Jewel Cam order" is open to all staff; Bulk is admin. */}
+        <div className="fu-actions-row">
+          <button type="button" className="btn btn-ghost fu-action-btn" onClick={() => setShowRange(true)} title="Enter the latest Jewel Cam order number">
+            <IcPlus size={14} /> Last Jewel Cam order
+          </button>
+          {isAdmin && (
+            <button type="button" className="btn btn-ghost fu-action-btn fu-action-btn--bulk" onClick={() => setShowBulk(true)} title="Bulk status change">
+              ⇅ Bulk
+            </button>
+          )}
+        </div>
+
         {/* Stage-count boxes — every possible stage, at a glance */}
         <div className="fu-stat-grid">
           {FU_BOX_STAGES.map((s) => {
@@ -450,7 +455,7 @@ export default function Followups() {
       </div>
 
       {showNew && <NewOrderModal onClose={() => setShowNew(false)} assignee={defaultAssignee} />}
-      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} onClose={() => setShowRange(false)} />}
+      {showRange && <RangePopup followups={followups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} log={(configDoc && configDoc.lastJewelCamLog) || []} onClose={() => setShowRange(false)} />}
       {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
@@ -458,19 +463,34 @@ export default function Followups() {
   );
 }
 
-function RangePopup({ followups, assignee, actor, onClose }) {
-  const [from, setFrom] = useState('');
+// "Last Jewel Cam order" — the daily ritual (open to all staff). The lower bound
+// is FIXED in code at RANGE_FROM (not editable in the UI); the user only enters
+// the latest ("to") number. Each submission is recorded (who/number/when) and the
+// log is shown here for review.
+function RangePopup({ followups, assignee, actor, log, onClose }) {
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
-  const plan = useMemo(() => (from && to ? planRange(followups, from, to) : { toOpen: [], skipped: 0 }), [followups, from, to]);
+  const plan = useMemo(() => (to ? planRange(followups, RANGE_FROM, to) : { toOpen: [], skipped: 0 }), [followups, to]);
+  // Newest entries first.
+  const entries = useMemo(() => [...(log || [])].sort((a, b) => (b.at || 0) - (a.at || 0)), [log]);
 
   const open = async () => {
     if (plan.error) { alert(plan.error); return; }
-    if (!plan.toOpen.length) { alert('Nothing to open in that range — all already exist.'); return; }
+    const n = numOf(to);
+    if (!Number.isFinite(n)) { alert('Enter a valid Jewel Cam number.'); return; }
+    if (n < RANGE_FROM) { alert(`Enter a number of ${RANGE_FROM} or higher.`); return; }
+    if (!plan.toOpen.length) {
+      // Nothing new to open, but still record the entry (daily ritual log).
+      if (!window.confirm(`No new orders to open (all up to ${n} already exist). Record this entry anyway?`)) return;
+      setBusy(true);
+      try { await logLastJewelCam(n, actor); onClose(); } catch (e) { alert(`Could not record: ${e.message || e}`); setBusy(false); }
+      return;
+    }
     if (!window.confirm(`Open ${plan.toOpen.length} new order${plan.toOpen.length > 1 ? 's' : ''} (${plan.lo}–${plan.hi}, New order, assigned ${assignee.name})?\n${plan.skipped} already exist and will be skipped.`)) return;
     setBusy(true);
     try {
       const res = await autoOpenMissing(plan.toOpen, assignee, actor);
+      await logLastJewelCam(n, actor); // record who entered which number, and when
       alert(`Opened ${res.opened} order${res.opened === 1 ? '' : 's'}. Skipped ${res.skipped} already-existing.`);
       onClose();
     } catch (e) { alert(`Could not open: ${e.message || e}`); setBusy(false); }
@@ -479,22 +499,45 @@ function RangePopup({ followups, assignee, actor, onClose }) {
   return (
     <div className="modal-back" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginTop: 0 }}>Open a range of orders</h3>
-        <p className="faint" style={{ marginTop: -4, fontSize: 12.5 }}>Opens “New order” placeholders for numbers in the range that don’t already exist. Existing ones (manual, AJKO, or already opened) are skipped — never duplicated.</p>
+        <h3 style={{ marginTop: 0 }}>Last Jewel Cam order</h3>
+        <p className="faint" style={{ marginTop: -4, fontSize: 12.5 }}>Enter the latest Jewel Cam order number. Every new number from <b>{RANGE_FROM}</b> that doesn’t already exist is opened as a “New order”. Existing ones (manual, AJKO, or already opened) are skipped — never duplicated.</p>
         <div className="row-2">
-          <div className="field"><label>From <span className="req">*</span></label>
-            <input className="input" inputMode="numeric" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="e.g. 3570" /></div>
-          <div className="field"><label>To <span className="req">*</span></label>
-            <input className="input" inputMode="numeric" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} placeholder="e.g. 3580" /></div>
+          <div className="field"><label>From (fixed)</label>
+            <input className="input" value={RANGE_FROM} readOnly disabled style={{ opacity: .7 }} /></div>
+          <div className="field"><label>Latest Jewel Cam no. <span className="req">*</span></label>
+            <input className="input" inputMode="numeric" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} placeholder="e.g. 3586" autoFocus /></div>
         </div>
-        {from && to && (plan.error
+        {to && (plan.error
           ? <div style={{ color: 'var(--red)', fontSize: 12.5, fontWeight: 600 }}>{plan.error}</div>
           : <div className="faint" style={{ fontSize: 12.5 }}><b>{plan.toOpen.length}</b> to open · {plan.skipped} already exist</div>)}
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || !from || !to || !!plan.error || !plan.toOpen.length} onClick={open}>
-            {busy ? 'Opening…' : `Open ${plan.toOpen.length || 0} order${plan.toOpen.length === 1 ? '' : 's'}`}
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || !to || !!plan.error} onClick={open}>
+            {busy ? 'Saving…' : (plan.toOpen.length ? `Open ${plan.toOpen.length} order${plan.toOpen.length === 1 ? '' : 's'}` : 'Record entry')}
           </button>
+        </div>
+
+        {/* Record log — who entered which number, and when (newest first) */}
+        <div className="ljc-log">
+          <div className="ljc-log-title">Entry log</div>
+          {entries.length === 0 ? (
+            <div className="faint" style={{ fontSize: 12 }}>No entries yet.</div>
+          ) : (
+            <div className="ljc-log-list">
+              {entries.slice(0, 30).map((e, i) => {
+                const who = e.byName || e.by || 'System';
+                return (
+                  <div key={`${e.at}-${i}`} className="ljc-log-row">
+                    <span className="ljc-av" style={{ background: avatarColor(who) }}>{avatarInitial(who)}</span>
+                    <span className="ljc-who">{who}</span>
+                    <span className="ljc-num">#{e.number}</span>
+                    <span className="ljc-time">{relDateTime(e.at)}</span>
+                  </div>
+                );
+              })}
+              {entries.length > 30 && <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>Showing latest 30 of {entries.length}.</div>}
+            </div>
+          )}
         </div>
       </div>
     </div>

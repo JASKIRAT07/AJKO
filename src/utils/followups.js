@@ -1166,6 +1166,11 @@ export async function setFollowupAssignee(followupId, { id, name }, actor) {
 
 // ---- Feature 1: latest Jewel Cam number + auto-open the missing series ----
 // The config lives in a reserved doc inside orderFollowups (so no rules change).
+
+// "Last Jewel Cam order" — the range's LOWER bound is fixed in code (not editable
+// in the UI). Staff/admin only enter the latest ("to") number each day.
+export const RANGE_FROM = 3100;
+
 export function readConfig(rawFollowups) {
   const c = (rawFollowups || []).find((f) => f.id === FU_CONFIG_ID);
   return { latestJewelCam: c && typeof c.latestJewelCam === 'number' ? c.latestJewelCam : null };
@@ -1179,6 +1184,29 @@ export async function setLatestJewelCam(n, actor) {
     _config: true,
     updatedAt: serverTimestamp(),
     updatedBy: actor?.name || actor?.code || '',
+  }, { merge: true });
+  return N;
+}
+
+// Record a "Last Jewel Cam order" entry — who entered which number, and when —
+// appended (arrayUnion, never clobbered) to the reserved config doc so the daily
+// entries are logged and reviewable. Also updates latestJewelCam. Additive only;
+// never touches any order data.
+export async function logLastJewelCam(number, actor) {
+  const N = numOf(number);
+  if (!Number.isFinite(N)) throw new Error('Enter a valid number.');
+  await setDoc(doc(db, 'orderFollowups', FU_CONFIG_ID), {
+    latestJewelCam: N,
+    _config: true,
+    updatedAt: serverTimestamp(),
+    updatedBy: actor?.name || actor?.code || '',
+    lastJewelCamLog: arrayUnion({
+      number: N,
+      by: actor?.code || actor?.name || 'system',
+      byName: actor?.name || '',
+      byId: actor?.id || '',
+      at: Date.now(),
+    }),
   }, { merge: true });
   return N;
 }
@@ -1208,7 +1236,7 @@ export function planRange(followups, from, to) {
   const a = numOf(from); const b = numOf(to);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return { toOpen: [], skipped: 0, error: 'Enter valid FROM and TO numbers.' };
   const lo = Math.min(a, b); const hi = Math.max(a, b);
-  if (hi - lo + 1 > 2000) return { toOpen: [], skipped: 0, error: 'Range too large (max 2000). Open in smaller batches.' };
+  if (hi - lo + 1 > 5000) return { toOpen: [], skipped: 0, error: 'Range too large (max 5000). Open in smaller batches.' };
   const existing = new Set((followups || [])
     .filter((f) => f.id !== FU_CONFIG_ID)
     .map((f) => numOf(f.jewelCamNumber)).filter((n) => Number.isFinite(n)));
