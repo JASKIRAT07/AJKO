@@ -82,6 +82,13 @@ export function isToday(value) {
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
 }
 
+// Local YYYY-MM-DD (device-local, matching the due-date comparisons) — used to
+// stamp/expire "added to today" so a manual add only counts for its own day.
+export function localYMD(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 // ---- Derivations ---------------------------------------------------------
 // An order is complete only when EVERY item is terminal (Ready NPD / Order
 // fulfilled). Those drop out of the active/open views.
@@ -173,6 +180,43 @@ export function decorateFollowup(f) {
     attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
     nickname: f.nickname || '',
     urgent: !!f.urgent,
+    // Raw manual "added to today" stamp ({ date, by, byName, admin }) — the only
+    // NEW stored field for Today mode. Everything else is derived live.
+    addedToday: f.addedToday || null,
+  };
+}
+
+// DERIVED (never stored): why an OPEN order belongs in "Today", or null if it
+// doesn't. It qualifies on its OWN merits when urgent, overdue, due today, or
+// due within the next 3 days — OR because a member manually "added to today" for
+// TODAY (which expires automatically the next day). Completed/cancelled/removed
+// orders (f.closed/f.removed) never qualify. Returns { qualifies, manual, admin,
+// reason, tone } for the pill tag and the Auto-vs-Manual sub-filter.
+export function todayReason(f, now = new Date()) {
+  if (!f || f.closed || f.removed) return null;
+  const manual = !!(f.addedToday && f.addedToday.date === localYMD(now));
+  const admin = manual && !!f.addedToday.admin;
+  const urgent = !!f.urgent;
+  let dueKind = null;
+  let dueDays = null;
+  if (typeof f.dueMs === 'number') {
+    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+    const diff = Math.round((new Date(f.dueMs).setHours(0, 0, 0, 0) - t0.getTime()) / 86400000);
+    if (diff < 0) dueKind = 'overdue';
+    else if (diff === 0) dueKind = 'due_today';
+    else if (diff <= 3) { dueKind = 'due_soon'; dueDays = diff; }
+  }
+  const qualifies = urgent || dueKind != null; // qualifies on its own merits
+  if (!qualifies && !manual) return null;
+  let reason; let tone;
+  if (admin) { reason = '⭐ From admin'; tone = 'admin'; }
+  else if (urgent) { reason = '⭐ Urgent'; tone = 'urgent'; }
+  else if (dueKind === 'overdue') { reason = 'Overdue'; tone = 'overdue'; }
+  else if (dueKind === 'due_today') { reason = 'Due today'; tone = 'today'; }
+  else if (dueKind === 'due_soon') { reason = `Due in ${dueDays}d`; tone = 'soon'; }
+  else { reason = 'Added to today'; tone = 'manual'; }
+  return {
+    qualifies, manual, admin, reason, tone,
   };
 }
 
@@ -635,6 +679,30 @@ export async function setFollowupNickname(followupId, nickname) {
 export async function setFollowupUrgent(followupId, urgent) {
   await updateDoc(doc(db, 'orderFollowups', followupId), {
     urgent: !!urgent,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// "Add to today" — the ONLY new stored field for Today mode. Stamped with the
+// local day so it auto-expires the next day, and with the adder (admin flag) so
+// Harpreet can see a boss/priority pin. Any team member may set it.
+export async function addFollowupToToday(followupId, actor) {
+  await updateDoc(doc(db, 'orderFollowups', followupId), {
+    addedToday: {
+      date: localYMD(),
+      by: actor?.code || actor?.name || '',
+      byName: actor?.name || '',
+      admin: !!(actor?.isAdmin || actor?.role === 'admin'),
+      at: Date.now(),
+    },
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Un-pin from today (clears the stamp). Auto-qualifying orders still appear.
+export async function removeFollowupFromToday(followupId) {
+  await updateDoc(doc(db, 'orderFollowups', followupId), {
+    addedToday: null,
     updatedAt: serverTimestamp(),
   });
 }

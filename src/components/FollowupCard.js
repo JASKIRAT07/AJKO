@@ -4,8 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_STAGES, FU_CHANNELS, logAction, jewelCamId,
+  addFollowupToToday, removeFollowupFromToday, setFollowupUrgent, localYMD,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
+import { useAuth } from '../context/AuthContext';
 import { MetalBadge } from './Badges';
 
 // Small stage pill — used on sub-items and the detail view.
@@ -157,13 +159,43 @@ function dueInfo(dueMs, closed) {
   return { date: formatDate(dueMs), sub, color };
 }
 
-function FollowupCard({ followup }) {
+function FollowupCard({ followup, todayReason: reason }) {
   const nav = useNavigate();
+  const { profile, isAdmin } = useAuth();
   const items = followup.activeItems || followup.items || [];
   const multi = items.length > 1;
   const stage = fuStage(followup.repStage);
   const stageColor = stage.color;
   const checked = followup.checkedToday;
+  const [showAction, setShowAction] = useState(false);
+  const [busyPin, setBusyPin] = useState(false);
+  const [busyUrg, setBusyUrg] = useState(false);
+  // Pinned onto TODAY's list (for today only — the stamp carries the local day).
+  const pinnedToday = !!(followup.addedToday && followup.addedToday.date === localYMD());
+
+  const togglePin = async (e) => {
+    e.stopPropagation();
+    if (busyPin) return;
+    setBusyPin(true);
+    try {
+      if (pinnedToday) await removeFollowupFromToday(followup.id);
+      else await addFollowupToToday(followup.id, { ...profile, isAdmin });
+    } catch (err) { alert(`Could not update: ${err.message || err}`); }
+    setBusyPin(false);
+  };
+  const toggleUrgent = async (e) => {
+    e.stopPropagation();
+    if (busyUrg) return;
+    setBusyUrg(true);
+    try { await setFollowupUrgent(followup.id, !followup.urgent); }
+    catch (err) { alert(`Could not update: ${err.message || err}`); }
+    setBusyUrg(false);
+  };
+  const logCall = (e) => {
+    e.stopPropagation();
+    if (multi) { nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`); return; }
+    setShowAction(true); // single item → quick inline call + result
+  };
   // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
   // The metal badge rides at the END of each item's own line (item-wise).
   const itemLines = items.map((it) => ({
@@ -194,6 +226,12 @@ function FollowupCard({ followup }) {
           </div>
           <div className="fu2-itemname">{itemNamesLine}</div>
           {followup.nickname && <div className="fu2-nick">{followup.nickname}</div>}
+          {reason && (
+            <span className={`today-pill today-pill--${reason.tone}`}>
+              {reason.reason}
+              {reason.manual && followup.addedToday?.byName ? ` · ${followup.addedToday.byName}` : ''}
+            </span>
+          )}
         </div>
         <div className="fu2-head-r">
           {followup.status === 'complete'
@@ -233,6 +271,24 @@ function FollowupCard({ followup }) {
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
         <button className="btn fu2-open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
+
+      {/* Per-card quick actions — available everywhere (any member): mark urgent,
+          add to today, and (open orders) log a quick call. */}
+      {!followup.closed && (
+        <div className="fu2-quickrow" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className={`fu-chip-act ${followup.urgent ? 'urgent on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={toggleUrgent}>
+            {followup.urgent ? '★ Urgent' : '☆ Urgent'}
+          </button>
+          <button type="button" className={`fu-chip-act ${pinnedToday ? 'pin on' : ''}`} aria-pressed={pinnedToday} disabled={busyPin} onClick={togglePin}>
+            {pinnedToday ? '📌 In today' : '📌 Add to today'}
+          </button>
+          <button type="button" className="fu-chip-act call" onClick={logCall}>📞 Log call</button>
+        </div>
+      )}
+
+      {showAction && items[0] && (
+        <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />
+      )}
     </div>
   );
 }

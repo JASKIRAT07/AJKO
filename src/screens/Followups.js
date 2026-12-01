@@ -8,7 +8,7 @@ import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
-  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
+  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
@@ -103,27 +103,55 @@ export default function Followups() {
   const [vendorFilter, setVendorFilter] = useState(s0.vendorFilter || '');
   const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
+  // Today work-mode: a toggle (work on today's call list) + its Auto/Manual
+  // sub-filter. Neither auto-locks any other filter when turned on.
+  const [todayMode, setTodayMode] = useState(!!s0.todayMode);
+  const [todaySub, setTodaySub] = useState(s0.todaySub || 'all'); // all | auto | manual
 
   useEffect(() => {
     try {
-      sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({ mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter }));
+      sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub,
+      }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub]);
 
   // Distinct vendors/suppliers across active items (for the vendor filter).
   const vendors = useMemo(() => [...new Set(
     activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
   )].sort((a, b) => a.localeCompare(b)), [activeFollowups]);
 
-  // Today's set = still-open orders PLUS any order ACTIONED TODAY — including ones
-  // completed today to Ready NPD / fulfilled (their check must NOT be lost when
-  // the order flips to complete). Pre-today completed orders (no action today)
-  // are status 'complete' + checkedToday false, so they stay excluded.
-  const dailyList = activeFollowups.filter((f) => f.status === 'open' || f.checkedToday);
-  const checkedToday = dailyList.filter((f) => f.checkedToday).length;
+  // Today's call list (DERIVED, never stored): open orders that are urgent /
+  // overdue / due today / due within 3 days, PLUS orders a member manually
+  // pinned for TODAY. Rebuilt live from due dates + flags; manual pins expire
+  // next day. Map id → reason, computed ALWAYS so the "Today's calls" bar works
+  // even when the Today view is off.
+  const todayReasons = useMemo(() => {
+    const now = new Date();
+    const m = new Map();
+    activeFollowups.forEach((f) => { const t = todayReason(f, now); if (t) m.set(f.id, t); });
+    return m;
+  }, [activeFollowups]);
+  // Progress bar: today's list total + how many had an action logged today.
+  const todayStats = useMemo(() => {
+    let total = 0; let done = 0;
+    activeFollowups.forEach((f) => {
+      if (!todayReasons.has(f.id)) return;
+      total += 1;
+      if (f.checkedToday) done += 1;
+    });
+    return { total, done };
+  }, [activeFollowups, todayReasons]);
 
   const list = useMemo(() => {
     let out = activeFollowups;
+    // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
+    // orders outside today). No filter is auto-selected when Today turns on.
+    if (todayMode) {
+      out = out.filter((f) => todayReasons.has(f.id));
+      if (todaySub === 'auto') out = out.filter((f) => todayReasons.get(f.id).qualifies);
+      else if (todaySub === 'manual') out = out.filter((f) => todayReasons.get(f.id).manual);
+    }
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
@@ -159,7 +187,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todaySub, todayReasons]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -222,15 +250,27 @@ export default function Followups() {
           })}
         </div>
 
-        {/* Checked today X of Y */}
-        <div className="fu-progress-wrap">
+        {/* Today's calls — bolder, livelier; tracks TODAY'S call list only */}
+        <div className="fu-progress-wrap today-bar">
           <div className="fu-progress-head">
-            <span>Checked today</span>
-            <span><b>{checkedToday}</b> of {dailyList.length}</span>
+            <span className="today-bar-label">📞 Today’s calls</span>
+            <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total}</span>
           </div>
-          <div className="fu-progress"><div className="fu-progress-fill" style={{ width: `${dailyList.length ? (checkedToday / dailyList.length) * 100 : 0}%` }} /></div>
+          <div className="fu-progress today-prog">
+            <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
+          </div>
         </div>
 
+        {/* Today work-mode toggle — full-length, its own lively colour */}
+        <button
+          type="button"
+          className={`today-toggle ${todayMode ? 'on' : ''}`}
+          onClick={() => { const next = !todayMode; setTodayMode(next); if (next) setMode('list'); }}
+        >
+          {todayMode
+            ? '✓ Today — working the call list (tap to exit)'
+            : `☀️ Enter Today${todayStats.total ? ` · ${todayStats.total} to call` : ''}`}
+        </button>
 
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
@@ -238,6 +278,18 @@ export default function Followups() {
           <>
             {/* Filter area */}
             <div className="fu-filters">
+              {/* Today sub-filter — how each order got onto today's list. Only in
+                  Today mode; defaults to "All today" (nothing auto-locked). */}
+              {todayMode && (
+                <div className="fu-filter-block">
+                  <div className="fu-filter-label">Today — how added</div>
+                  <div className="fu-seg fu-seg--full">
+                    {[['all', 'All today'], ['auto', 'Auto-added'], ['manual', 'Manually added']].map(([k, l]) => (
+                      <button key={k} type="button" className={todaySub === k ? 'on' : ''} onClick={() => setTodaySub(k)}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {/* Check status */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Check status</div>
@@ -316,9 +368,14 @@ export default function Followups() {
                 );
               }
               return list.length === 0 ? (
-                <div className="empty"><div className="big">📋</div>Nothing here{search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}</div>
+                <div className="empty">
+                  <div className="big">{todayMode ? '✅' : '📋'}</div>
+                  {todayMode ? 'All clear for today — nothing left to call.' : `Nothing here${search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}`}
+                </div>
               ) : (
-                list.map((f) => <FollowupCard key={f.id} followup={f} />)
+                list.map((f) => (
+                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} />
+                ))
               );
             })()}
           </>
