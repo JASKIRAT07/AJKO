@@ -129,7 +129,7 @@ async function loadOrders(db, ids) {
 // One pass over orderFollowups → { victims, diag }. Pure read, no writes.
 // A card QUALIFIES only when every active item.stage === 'order_fulfilled' AND
 // the (provable, AJKO-order-based) fulfilled date is 7+ full days ago.
-async function scan(db, now) {
+async function scan(db, now, ignoreAge = false) {
   const snap = await db.collection('orderFollowups').get();
   const stageMix = {};
   let cards = 0; let tombstones = 0; let emptyCards = 0;
@@ -164,7 +164,9 @@ async function scan(db, now) {
     ffDated += 1;
     const days = (now - fulfilledAt) / 86400000;
     if (days > oldestDays) oldestDays = days;
-    if (now - fulfilledAt < SEVEN_DAYS_MS) { ffYoung += 1; return; }
+    // GATE 2 (age). ignoreAge lifts it for DRY-RUN reporting only (a real commit
+    // never passes ignoreAge, so deletion always enforces 7 days).
+    if (!ignoreAge && now - fulfilledAt < SEVEN_DAYS_MS) { ffYoung += 1; return; }
     const ajkoOrderIds = [...new Set(
       c.items.filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId),
     )];
@@ -225,15 +227,18 @@ async function deleteStreamUids(uids) {
 
 // The sweep. commit=false → DRY-RUN (reads only, writes nothing). Returns a
 // summary object describing exactly what would be / was deleted.
-async function runSweep({ commit }) {
+async function runSweep({ commit, ignoreAge = false, withMedia = false }) {
   const db = admin.firestore();
   const now = Date.now();
-  const { victims, diag } = await scan(db, now);
+  const { victims, diag } = await scan(db, now, ignoreAge);
+  const byNum = (a, b) => (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
   const summary = {
-    mode: commit ? 'COMMIT' : 'DRY-RUN',
+    mode: commit ? 'COMMIT' : (ignoreAge ? 'DRY-RUN (age ignored)' : 'DRY-RUN'),
+    ageRequirement: ignoreAge ? 'LIFTED (reporting only — no commit)' : '7 full days',
     qualifying: victims.length,
     ajkoOrdersLinked: victims.reduce((s, v) => s + v.ajkoOrderIds.length, 0),
-    numbers: victims.map((v) => v.number),
+    numbers: victims.slice().sort(byNum).map((v) => v.number),
+    details: victims.slice().sort(byNum).map((v) => ({ number: v.number, fulfilledDaysAgo: v.ageDays })),
     deleted: 0,
     storageDeleted: 0,
     streamDeleted: 0,
@@ -242,7 +247,37 @@ async function runSweep({ commit }) {
 
   if (!commit) {
     summary.diag = diag;
-    logger.info(`tombstone DRY-RUN: ${victims.length} fulfilled order(s) 7+ days old WOULD be deleted`, summary.numbers.slice(0, 80));
+    // READ-ONLY media probe — confirm the delete actually targets each order's
+    // Storage files (images/voice) + Cloudflare Stream videos, not just the doc.
+    if (withMedia) {
+      const totals = {
+        storageFiles: 0, images: 0, voice: 0, streamVideos: 0, ordersWithMedia: 0, ordersWithNoMedia: 0,
+      };
+      const sample = [];
+      for (const v of victims) {
+        let imgs = 0; let voice = 0; let vids = 0;
+        const sImg = []; const sVid = [];
+        for (const oid of v.ajkoOrderIds) {
+          // eslint-disable-next-line no-await-in-loop
+          const { storagePaths, streamUids } = await gatherOrderMedia(db, oid);
+          storagePaths.forEach((p) => {
+            if (String(p).startsWith('voice/')) { voice += 1; } else { imgs += 1; if (sImg.length < 3) sImg.push(p); }
+          });
+          streamUids.forEach((u) => { vids += 1; if (sVid.length < 3) sVid.push(u); });
+        }
+        totals.images += imgs; totals.voice += voice; totals.streamVideos += vids;
+        totals.storageFiles += imgs + voice;
+        if (imgs || voice || vids) totals.ordersWithMedia += 1; else totals.ordersWithNoMedia += 1;
+        if (sample.length < 15 && (imgs || voice || vids)) {
+          sample.push({
+            number: v.number, images: imgs, voice, videos: vids, sampleImagePaths: sImg, sampleVideoUids: sVid,
+          });
+        }
+      }
+      summary.mediaTotals = totals;
+      summary.mediaSample = sample;
+    }
+    logger.info(`tombstone DRY-RUN: ${victims.length} fulfilled order(s) WOULD be deleted`, summary.numbers.slice(0, 80));
     return summary;
   }
 
@@ -302,7 +337,10 @@ exports.sweepFulfilledNow = onRequest(
     }
     try {
       const commit = String(req.query.commit || '') === '1';
-      const summary = await runSweep({ commit });
+      // Age override is HONORED ONLY in dry-run — a commit always enforces 7 days.
+      const ignoreAge = !commit && String(req.query.all || '') === '1';
+      const withMedia = !commit && String(req.query.media || '') === '1';
+      const summary = await runSweep({ commit, ignoreAge, withMedia });
       res.status(200).json(summary);
     } catch (e) {
       logger.error('sweepFulfilledNow failed', e);
