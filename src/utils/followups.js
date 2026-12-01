@@ -79,18 +79,30 @@ function ms(t) {
   return d ? d.getTime() : null;
 }
 
+// The business day boundary is Asia/Kolkata (IST), NOT the device timezone and
+// NOT UTC — so "today's calls" / "checked today" reset at local midnight IST and
+// agree with the WhatsApp report (functions/report.js uses the same IST day).
+// istYMD → "YYYY-MM-DD" for the IST calendar day of an instant.
+export function istYMD(d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(d);
+}
+// IST calendar-day index (days since epoch) — for day-difference math (due date).
+export function istDayIndex(ms) {
+  return Math.floor(Date.parse(`${istYMD(new Date(ms))}T00:00:00Z`) / 86400000);
+}
+
 export function isToday(value) {
   const d = toDate(value);
   if (!d) return false;
-  const n = new Date();
-  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return istYMD(d) === istYMD(new Date());
 }
 
-// Local YYYY-MM-DD (device-local, matching the due-date comparisons) — used to
-// stamp/expire "added to today" so a manual add only counts for its own day.
+// YYYY-MM-DD for the IST calendar day — used to stamp/expire "added to today"
+// so a manual add only counts for its own IST day.
 export function localYMD(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return istYMD(d);
 }
 
 // ---- Derivations ---------------------------------------------------------
@@ -119,11 +131,11 @@ export function repStageOf(items) {
   ), pool[0].stage);
 }
 
-// True when a task's due date is today or already past (end-of-today cutoff).
+// True when a task's due date is today (IST) or already past — same IST day
+// boundary as the today's-calls / checked-today counts.
 export function taskDueSoon(dueMs) {
   if (typeof dueMs !== 'number') return false;
-  const end = new Date(); end.setHours(23, 59, 59, 999);
-  return dueMs <= end.getTime();
+  return istDayIndex(dueMs) <= istDayIndex(Date.now());
 }
 
 // A history entry is a real TAKE ACTION (source 'action', or a legacy untagged
@@ -209,8 +221,9 @@ export function todayReason(f, now = new Date()) {
   let dueKind = null;
   let dueDays = null;
   if (typeof f.dueMs === 'number') {
-    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
-    const diff = Math.round((new Date(f.dueMs).setHours(0, 0, 0, 0) - t0.getTime()) / 86400000);
+    // Day difference measured in IST calendar days (so "due today" flips at IST
+    // midnight, consistent with the checked-today boundary).
+    const diff = istDayIndex(f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
     if (diff < 0) dueKind = 'overdue';
     else if (diff === 0) dueKind = 'due_today';
     else if (diff <= 3) { dueKind = 'due_soon'; dueDays = diff; }

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  setFollowupUrgent, setFollowupPutAside,
+  setFollowupUrgent, setFollowupPutAside, istDayIndex,
 } from '../utils/followups';
 import { stageGlowStyle, STAGE_COLORS } from '../utils/stageColors';
 import {
@@ -186,8 +186,7 @@ function UrgentModal({ followup, actor, onClose }) {
 function dueInfo(dueMs, closed) {
   if (typeof dueMs !== 'number') return null;
   if (closed) return { date: formatDate(dueMs), sub: null, color: 'var(--ink-soft)' };
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.round((new Date(dueMs).setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
+  const diff = istDayIndex(dueMs) - istDayIndex(Date.now()); // IST calendar-day diff
   let sub; let color;
   if (diff < 0) { sub = `${Math.abs(diff)} day${Math.abs(diff) === 1 ? '' : 's'} overdue`; color = '#ef4444'; }
   else if (diff === 0) { sub = 'Due today'; color = '#f97316'; }
