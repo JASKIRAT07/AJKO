@@ -47,7 +47,19 @@ export default function Followups() {
     return (cid) => map[cid] || '';
   }, [channels]);
 
-  const followups = useMemo(() => rawFollowups.map(decorateFollowup), [rawFollowups]);
+  // Tombstones = auto-deleted fulfilled orders, kept as a bare
+  // { jewelCamNumber, tombstone:true } stub ONLY so the grid shows the number
+  // (black "done & cleared" tile, never grey) and search can report it. They
+  // must NEVER enter the active list / counts / sync, so decorate only live
+  // cards and track tombstoned numbers separately.
+  const tombstoneNums = useMemo(() => {
+    const s = new Set();
+    rawFollowups.forEach((f) => {
+      if (f.tombstone) { const n = numOf(f.jewelCamNumber); if (Number.isFinite(n)) s.add(n); }
+    });
+    return s;
+  }, [rawFollowups]);
+  const followups = useMemo(() => rawFollowups.filter((f) => !f.tombstone).map(decorateFollowup), [rawFollowups]);
   // Removed orders (their AJKO order was deleted) drop out of every active view.
   const activeFollowups = useMemo(() => followups.filter((f) => !f.removed), [followups]);
   const followupMap = useMemo(() => {
@@ -154,7 +166,9 @@ export default function Followups() {
     return m;
   }, [activeFollowups]);
   const grid = useMemo(() => {
-    const nums = Object.keys(byNum).map(Number);
+    // Tombstoned numbers count toward the range so a deleted order NEVER leaves
+    // a gap in the sequence (it stays as a black tile, not a missing cell).
+    const nums = [...Object.keys(byNum).map(Number), ...tombstoneNums];
     const trueMax = nums.length ? Math.max(...nums) : 0;
     const trueMin = nums.length ? Math.min(...nums) : 0;
     let min = trueMin;
@@ -162,9 +176,12 @@ export default function Followups() {
     const range = [];
     for (let n = trueMax; n >= min && n > 0; n -= 1) range.push(n); // newest first
     return { min, max: trueMax, range, capped: trueMax - trueMin + 1 > GRID_CAP };
-  }, [byNum]);
+  }, [byNum, tombstoneNums]);
 
   const openTile = async (n) => {
+    // A tombstoned (deleted/done) number must never be re-opened or resurface
+    // an order — just report it.
+    if (tombstoneNums.has(n)) { alert(`Order ${n} — completed / deleted.`); return; }
     const f = byNum[n];
     const id = jewelCamId(String(n));
     if (!f) { try { await openSeriesNumber(n, defaultAssignee); } catch (e) { /* non-fatal */ } }
@@ -212,7 +229,7 @@ export default function Followups() {
 
 
         {mode === 'map' ? (
-          <MapGrid grid={grid} byNum={byNum} onTile={openTile} />
+          <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
         ) : (
           <>
             {/* Filter area */}
@@ -280,11 +297,26 @@ export default function Followups() {
               </button>
             </div>
 
-            {list.length === 0 ? (
-              <div className="empty"><div className="big">📋</div>Nothing here{search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}</div>
-            ) : (
-              list.map((f) => <FollowupCard key={f.id} followup={f} />)
-            )}
+            {(() => {
+              // Searching a tombstoned (deleted/done) number → report it, not
+              // "nothing here" (there are no details left — just the flag).
+              const sn = numOf(search.trim());
+              const isTomb = Number.isFinite(sn) && tombstoneNums.has(sn);
+              if (isTomb) {
+                return (
+                  <div className="card card-tight" style={{ textAlign: 'center', padding: 18 }}>
+                    <div style={{ fontSize: 24 }}>🏁</div>
+                    <div style={{ fontWeight: 800, marginTop: 4 }}>Order {sn}</div>
+                    <div className="faint" style={{ fontSize: 13, marginTop: 2 }}>Completed / deleted</div>
+                  </div>
+                );
+              }
+              return list.length === 0 ? (
+                <div className="empty"><div className="big">📋</div>Nothing here{search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}</div>
+              ) : (
+                list.map((f) => <FollowupCard key={f.id} followup={f} />)
+              );
+            })()}
           </>
         )}
       </div>
@@ -339,7 +371,7 @@ function RangePopup({ followups, assignee, onClose }) {
   );
 }
 
-function MapGrid({ grid, byNum, onTile }) {
+function MapGrid({ grid, byNum, tombstones, onTile }) {
   if (!grid.range.length) {
     return <div className="empty"><div className="big">🗺️</div>Open some orders to see the map.</div>;
   }
@@ -351,6 +383,18 @@ function MapGrid({ grid, byNum, onTile }) {
       </div>
       <div className="fu-grid">
         {grid.range.map((n) => {
+          // A tombstoned (deleted/done) number: BLACK tile, number centred, a big
+          // red ✕ in the middle of the upper half and one in the lower half.
+          const dead = tombstones.has(n);
+          if (dead) {
+            return (
+              <button key={n} type="button" className="fu-tile fu-tile-dead" style={{ background: '#111111', color: '#fff' }} title={`${n} — completed / deleted`} onClick={() => onTile(n)}>
+                <span className="fu-tile-x fu-tile-x-top" aria-hidden="true">✕</span>
+                {n}
+                <span className="fu-tile-x fu-tile-x-bot" aria-hidden="true">✕</span>
+              </button>
+            );
+          }
           const f = byNum[n];
           const color = f ? fuStage(f.repStage).color : STAGE_COLORS.not_opened;
           return (
@@ -363,6 +407,7 @@ function MapGrid({ grid, byNum, onTile }) {
       <div className="fu-legend">
         <span className="fu-leg"><span className="fu-leg-dot" style={{ background: STAGE_COLORS.not_opened }} />Unopened</span>
         {[...FU_OPEN_STAGES, fuStage('ready_npd'), fuStage('order_fulfilled')].map((s) => <span key={s.key} className="fu-leg"><span className="fu-leg-dot" style={{ background: s.color }} />{s.label}</span>)}
+        <span className="fu-leg"><span className="fu-leg-dot" style={{ background: '#111111' }} />Done &amp; cleared</span>
       </div>
     </div>
   );
