@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { initials } from '../utils/format';
 import { RoleBadge } from '../components/Badges';
 import BottomNav from '../components/BottomNav';
+import { hasPin, isValidPin, verifyPin, setUserPin } from '../utils/pin';
 
 export default function Profile() {
   const { profile, isVendor, role, logout } = useAuth();
@@ -35,6 +36,8 @@ export default function Profile() {
         <EditProfile profile={profile} isVendor={isVendor} />
         {/* Team passwords are admin-managed only — no self-service change. */}
         {role !== 'team' && <ChangePassword />}
+        {/* PIN lock — admin/team only (vendors never have a PIN). */}
+        {!isVendor && <ChangePin profile={profile} />}
 
         <div className="card" style={{ marginBottom: 12 }}>
           <div className="row-between" onClick={() => nav('/notification-settings')} style={{ cursor: 'pointer' }}>
@@ -100,6 +103,56 @@ function ChangePassword() {
         <div style={{ marginTop: 12 }}>
           <input className="input" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password" />
           <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} disabled={pw.length < 6} onClick={save}>Update password</button>
+          {msg && <p style={{ fontSize: 13, marginBottom: 0, color: msg.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}>{msg}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Change (or set) the user's own 4-digit PIN. Requires the old PIN if one exists.
+function ChangePin({ profile }) {
+  const [open, setOpen] = useState(false);
+  const [oldPin, setOldPin] = useState('');
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const exists = hasPin(profile);
+  const d = (s) => s.replace(/\D/g, '').slice(0, 4);
+  const save = async () => {
+    setMsg('');
+    if (!isValidPin(p1)) { setMsg('New PIN must be 4 digits.'); return; }
+    if (p1 !== p2) { setMsg('New PINs don’t match.'); return; }
+    setBusy(true);
+    try {
+      if (exists) {
+        const ok = await verifyPin(profile, oldPin);
+        if (!ok) { setMsg('Current PIN is wrong.'); setBusy(false); return; }
+      }
+      await setUserPin(profile.id, p1);
+      setMsg('✓ PIN updated'); setOldPin(''); setP1(''); setP2('');
+    } catch (e) { setMsg(e.message || 'Failed'); }
+    setBusy(false);
+  };
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div className="row-between" onClick={() => setOpen((o) => !o)} style={{ cursor: 'pointer' }}>
+        <span style={{ fontWeight: 600 }}>🔢 {exists ? 'Change' : 'Set'} PIN</span><span className="faint">{open ? '▾' : '›'}</span>
+      </div>
+      {open && (
+        <div style={{ marginTop: 12 }}>
+          {exists && (
+            <input className="input" type="password" inputMode="numeric" autoComplete="off" value={oldPin}
+              onChange={(e) => setOldPin(d(e.target.value))} placeholder="Current PIN" style={{ marginBottom: 8 }} />
+          )}
+          <input className="input" type="password" inputMode="numeric" autoComplete="off" value={p1}
+            onChange={(e) => setP1(d(e.target.value))} placeholder="New 4-digit PIN" style={{ marginBottom: 8 }} />
+          <input className="input" type="password" inputMode="numeric" autoComplete="off" value={p2}
+            onChange={(e) => setP2(d(e.target.value))} placeholder="Confirm new PIN" />
+          <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} disabled={busy || !isValidPin(p1) || p1 !== p2 || (exists && oldPin.length !== 4)} onClick={save}>
+            {busy ? 'Saving…' : (exists ? 'Update PIN' : 'Set PIN')}
+          </button>
           {msg && <p style={{ fontSize: 13, marginBottom: 0, color: msg.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}>{msg}</p>}
         </div>
       )}

@@ -1026,6 +1026,29 @@ body {
   background: var(--bg, #f4f4f5); padding: 8px 11px; border-radius: 8px;
 }
 
+/* ===== PIN lock screen (admin/team only) ============================== */
+.pin-screen {
+  position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center;
+  background: var(--bg); padding: 24px;
+}
+.pin-box { width: 100%; max-width: 320px; text-align: center; }
+.pin-logo { font-size: 40px; line-height: 1; margin-bottom: 10px; }
+.pin-title { margin: 0 0 4px; font-size: 20px; font-weight: 800; }
+.pin-sub { margin: 0 0 18px; font-size: 13px; color: var(--ink-soft); }
+.pin-dots { display: flex; justify-content: center; gap: 16px; margin: 10px 0 14px; }
+.pin-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink-faint); background: transparent; transition: all .12s; }
+.pin-dot.on { background: var(--primary); border-color: var(--primary); transform: scale(1.05); }
+.pin-err { color: var(--red, #dc2626); font-size: 13px; font-weight: 600; margin-bottom: 10px; min-height: 18px; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 6px auto 16px; max-width: 280px; }
+.pin-key {
+  height: 60px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--card);
+  font-size: 24px; font-weight: 700; color: var(--ink); cursor: pointer; transition: transform .1s, background .12s;
+}
+.pin-key:active { transform: scale(.94); background: var(--primary-soft); }
+.pin-key:disabled { opacity: .5; }
+.pin-key--back { font-size: 20px; color: var(--ink-soft); }
+.pin-signout { background: none; border: none; color: var(--ink-faint); font-size: 13px; font-weight: 600; cursor: pointer; padding: 6px; }
+
 /* ===== Order Follow-up — tasks / nickname / urgent ===================== */
 .fu-title-sub { font-weight: 600; color: var(--ink-soft); }
 .fu-urgent-tag {

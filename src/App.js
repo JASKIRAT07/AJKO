@@ -19,6 +19,7 @@ import AICalls from './screens/AICalls';
 import AICallDetail from './screens/AICallDetail';
 import DoCalls from './screens/DoCalls';
 import Sidebar from './components/Sidebar';
+import PinGate from './components/PinGate';
 import BootScreen from './components/BootScreen';
 import ScrollManager from './components/ScrollManager';
 import Loader from './components/Loader';
@@ -51,7 +52,7 @@ function Shell() {
   // phone accounts). Password can be set later from Profile if desired.
 
   return (
-    <>
+    <PinGate>
       <Sidebar />
       <Routes>
         <Route path="/" element={<Home />} />
@@ -78,7 +79,7 @@ function Shell() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </>
+    </PinGate>
   );
 }
 
