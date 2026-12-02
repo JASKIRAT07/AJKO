@@ -128,10 +128,18 @@ export default function Followups() {
     } catch (e) { /* storage unavailable — ignore */ }
   }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, putAsideOnly, hasNote]);
 
-  // Distinct vendors/suppliers across active items (for the vendor filter).
-  const vendors = useMemo(() => [...new Set(
-    activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
-  )].sort((a, b) => a.localeCompare(b)), [activeFollowups]);
+  // Vendor filter list = ONLY official certified vendors (channel codes from
+  // Members — the same source the Home channel search uses), limited to those
+  // that actually appear in the tracker. Free-typed manual supplier text (e.g.
+  // "Arjun") is NEVER a selectable vendor here — it still displays on the order,
+  // just can't pollute this filter.
+  const vendors = useMemo(() => {
+    const official = new Set(channels.map((c) => c.code).filter(Boolean));
+    const present = new Set(
+      activeFollowups.flatMap((f) => f.activeItems.map((it) => it.supplierCode).filter(Boolean)),
+    );
+    return [...official].filter((code) => present.has(code)).sort((a, b) => a.localeCompare(b));
+  }, [channels, activeFollowups]);
 
   // Vendor-call shortcut — REUSES the Do Calls phone-bridge (no new call system).
   // The vendor filter value is a supplier/channel code; resolve it to that
