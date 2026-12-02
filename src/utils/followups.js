@@ -676,8 +676,11 @@ export async function logAction(followupId, {
         done: false,
         doneAt: null,
         doneBy: '',
+        doneById: '',
         createdAt: now,
         by: actor?.code || actor?.name || 'system',
+        byName: actor?.name || '',
+        byId: actor?.id || '',
       };
     }
 
@@ -742,18 +745,79 @@ export async function bulkChangeStage(followups, targetStage, actor) {
   return { ordersChanged, itemsChanged };
 }
 
-// Mark a follow-up task done / not-done. Done tasks stay on the doc (history).
+// Add a standalone follow-up task (the "Open" flow — not tied to a Take action).
+// Transactional + arrayUnion for both the task and its history entry, so a
+// concurrent sync can neither drop the task nor the log. Logs who/what/when.
+// source:'edit' → a task is NOT a "Take action", so it never marks checked-today.
+export async function addTask(followupId, { note, dueDate }, actor) {
+  const text = String(note || '').trim();
+  if (!text) throw new Error('Enter a task.');
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  const due = dueDate ? new Date(dueDate).getTime() : null;
+  const task = {
+    id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
+    note: text,
+    dueDate: Number.isFinite(due) ? due : null,
+    done: false,
+    doneAt: null,
+    doneBy: '',
+    doneById: '',
+    createdAt: now,
+    by: actor?.code || actor?.name || 'system',
+    byName: actor?.name || '',
+    byId: actor?.id || '',
+  };
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    tx.update(ref, {
+      tasks: arrayUnion(task),
+      updatedAt: serverTimestamp(),
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: 'Task added',
+        result: task.dueDate ? `“${text}” · due ${new Date(task.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : `“${text}”`,
+        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
+      }),
+    });
+  });
+  return task;
+}
+
+// Mark a follow-up task done / not-done. Done tasks STAY on the doc (kept as a
+// record). Transactional + arrayUnion history, so it can't be clobbered and the
+// completion (who/when) is logged to the order history. source:'edit'.
 export async function toggleTask(followupId, taskId, done, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const tasks = (snap.data().tasks || []).map((t) => (t.id === taskId ? {
-    ...t,
-    done,
-    doneAt: done ? Date.now() : null,
-    doneBy: done ? (actor?.code || actor?.name || '') : '',
-  } : t));
-  await updateDoc(ref, { tasks, updatedAt: serverTimestamp() });
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    let changed = null;
+    const tasks = (snap.data().tasks || []).map((t) => {
+      if (t.id !== taskId) return t;
+      changed = t;
+      return {
+        ...t,
+        done,
+        doneAt: done ? now : null,
+        doneBy: done ? (actor?.name || actor?.code || '') : '',
+        doneById: done ? (actor?.id || '') : '',
+      };
+    });
+    if (!changed) return; // task not found — nothing to do
+    tx.update(ref, {
+      tasks,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion({
+        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+        action: done ? 'Task done' : 'Task reopened',
+        result: `“${changed.note}”`,
+        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
+      }),
+    });
+  });
 }
 
 // Helper: is this actor an admin? (used for admin-only guards).

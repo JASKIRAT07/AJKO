@@ -1038,6 +1038,45 @@ body {
 .fu-task-check:hover { border-color: var(--green); }
 .fu-task-check.done { background: var(--green); border-color: var(--green); }
 
+/* Open-task count badge on the Tasks tab */
+.fu-tab-badge {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px;
+  margin-left: 5px; border-radius: 99px; background: #ef4444; color: #fff;
+  font-size: 10px; font-weight: 800; font-family: var(--font-mono); vertical-align: 1px;
+}
+.fu-mode-seg button.on .fu-tab-badge { background: #fff; color: var(--primary); }
+
+/* Per-order "add task" box */
+.fu-taskadd { background: var(--bg); }
+
+/* Due pill on the per-order task rows */
+.fu-task-due { color: var(--ink-faint); font-weight: 700; }
+.fu-task-due.over { color: #ef4444; }
+
+/* Collapsible "Done (n)" header for tasks */
+.fu-task-donehead {
+  display: block; width: 100%; text-align: left; background: none; border: none;
+  padding: 4px 2px; margin-bottom: 8px; cursor: pointer;
+  font-size: 12.5px; font-weight: 800; color: var(--ink-soft); letter-spacing: .02em;
+}
+
+/* ===== Tasks VIEW (all tasks across orders) — styled like the Notes view === */
+.task-row { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 8px; }
+.task-row.over { border-left: 4px solid #ef4444; }
+.task-row.done { opacity: .68; }
+.task-row-body { flex: 1; min-width: 0; cursor: pointer; }
+.task-row-text { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.35; word-break: break-word; }
+.task-row-text.struck { text-decoration: line-through; }
+.task-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 5px; }
+.task-row-order { font-weight: 800; font-size: 12.5px; color: #1E40AF; font-family: var(--font-mono); }
+.task-row-nick { font-size: 12px; color: var(--ink-faint); }
+.task-row-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 5px; font-size: 11.5px; color: var(--ink-faint); }
+.task-due-pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px;
+  background: var(--primary-soft); color: var(--primary-dark); font-weight: 800; font-size: 11px;
+}
+.task-due-pill.over { background: #ef44441a; color: #dc2626; }
+
 /* ===== Order Follow-up — filter area (labelled, evenly spaced) ========= */
 .fu-filters { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 6px; }
 .fu-filter-label {

@@ -8,6 +8,7 @@ export const ACTION_ICON = {
   'Marked urgent': '⭐', 'Removed urgent': '☆', 'Details edited': '✏️',
   'Nickname set': '🏷️', Assigned: '👤', 'Note updated': '📝',
   'Note added': '📝', 'Note edited': '📝', 'Note cleared': '📝', Opened: '📂',
+  'Task added': '✅', 'Task done': '☑️', 'Task reopened': '🔲',
   'Put aside': '🅿️', 'Brought back': '↩️', Deleted: '🗑️', Removed: '🚫',
 };
 

@@ -7,7 +7,7 @@ import { useUsersOnce, useDeleteRequests } from '../hooks/useCollections';
 import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
-  toggleTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
+  toggleTask, addTask, taskDueSoon, deleteFollowupItem, updateManualItem, FU_CHANNELS,
   createDeleteRequest, fuStage, FU_STAGES, setFollowupNote, setFollowupPutAside,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
@@ -35,6 +35,10 @@ export default function FollowupDetail() {
   const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '', metal: '' });
   const [nick, setNick] = useState('');
   const [note, setNote] = useState('');
+  const [taskText, setTaskText] = useState('');
+  const [taskDue, setTaskDue] = useState('');
+  const [taskBusy, setTaskBusy] = useState(false);
+  const [showDoneTasks, setShowDoneTasks] = useState(false);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'orderFollowups', fid), (snap) => {
@@ -107,6 +111,23 @@ export default function FollowupDetail() {
   const pendingDelete = useMemo(() => new Set(
     delReqs.filter((r) => r.followupId === fid && r.status === 'pending').map((r) => r.itemLetter),
   ), [delReqs, fid]);
+
+  const onAddTask = async () => {
+    if (!taskText.trim()) return;
+    setTaskBusy(true);
+    try { await addTask(fid, { note: taskText, dueDate: taskDue || null }, profile); setTaskText(''); setTaskDue(''); }
+    catch (e) { alert(`Could not add task: ${e.message || e}`); }
+    setTaskBusy(false);
+  };
+  const onCompleteTask = async (t) => {
+    if (!window.confirm(`Mark this task done?\n\n“${t.note}”`)) return;
+    try { await toggleTask(fid, t.id, true, profile); }
+    catch (e) { alert(`Could not update task: ${e.message || e}`); }
+  };
+  const onReopenTask = async (t) => {
+    try { await toggleTask(fid, t.id, false, profile); }
+    catch (e) { alert(`Could not update task: ${e.message || e}`); }
+  };
 
   const onAssign = async (e) => {
     const u = assignable.find((x) => x.id === e.target.value);
@@ -242,35 +263,60 @@ export default function FollowupDetail() {
           );
         })}
 
-        {/* Tasks */}
-        <div className="section-title">Tasks</div>
+        {/* Tasks — distinct from action results and the diary note. Add here
+            (optional date), tick to complete (with confirm), done kept below. */}
+        <div className="section-title">Tasks {openTasks.length > 0 && <span className="faint" style={{ fontWeight: 600, fontSize: 13 }}>({openTasks.length} open)</span>}</div>
+
+        <div className="card card-tight fu-taskadd" style={{ marginBottom: 10 }}>
+          <input className="input" autoComplete="off" value={taskText} onChange={(e) => setTaskText(e.target.value)}
+            placeholder="New task — e.g. ask Papaji if saman reached shop"
+            onKeyDown={(e) => { if (e.key === 'Enter') onAddTask(); }} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <input className="input" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} style={{ flex: 1 }} title="Optional due date" />
+            <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={taskBusy || !taskText.trim()} onClick={onAddTask}>
+              {taskBusy ? 'Adding…' : '+ Add task'}
+            </button>
+          </div>
+        </div>
+
         {openTasks.length === 0 && doneTasks.length === 0 ? (
-          <p className="faint" style={{ fontSize: 13 }}>No tasks. Add one from an item’s “Take action”.</p>
+          <p className="faint" style={{ fontSize: 13 }}>No tasks yet — add one above, or from an item’s “Take action”.</p>
         ) : (
           <>
-            {openTasks.map((t) => (
-              <div key={t.id} className={`card card-tight fu-task ${taskDueSoon(t.dueDate) ? 'due' : ''}`} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 11 }}>
-                <button className="fu-task-check" title="Mark done" onClick={() => toggleTask(fid, t.id, true, profile)} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>{t.note}</div>
-                  <div className="fu-meta" style={{ marginTop: 3 }}>
-                    {typeof t.dueDate === 'number' && (
-                      <span style={{ color: taskDueSoon(t.dueDate) ? '#ef4444' : 'var(--ink-faint)', fontWeight: 700 }}>
-                        {taskDueSoon(t.dueDate) ? 'Due · ' : ''}{formatDate(t.dueDate)}
-                      </span>
-                    )}
-                    {t.by && <span>· {t.by}</span>}
+            {openTasks.map((t) => {
+              const due = taskDueSoon(t.dueDate);
+              const who = t.byName || t.by || '';
+              return (
+                <div key={t.id} className={`card card-tight fu-task ${due ? 'due' : ''}`} style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start', gap: 11 }}>
+                  <button className="fu-task-check" title="Mark done" onClick={() => onCompleteTask(t)} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{t.note}</div>
+                    <div className="fu-meta" style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: '2px 8px' }}>
+                      {typeof t.dueDate === 'number' && (
+                        <span className={`fu-task-due ${due ? 'over' : ''}`}>
+                          {due ? '⚠ Due · ' : '📅 '}{formatDate(t.dueDate)}
+                        </span>
+                      )}
+                      {who && <span>· {who}</span>}
+                      {t.createdAt && <span>· {relDateTime(t.createdAt)}</span>}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-            {doneTasks.map((t) => (
-              <div key={t.id} className="card card-tight" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 11, opacity: 0.65 }}>
-                <button className="fu-task-check done" title="Mark not done" onClick={() => toggleTask(fid, t.id, false, profile)}>✓</button>
+              );
+            })}
+
+            {doneTasks.length > 0 && (
+              <button className="fu-task-donehead" onClick={() => setShowDoneTasks((v) => !v)}>
+                {showDoneTasks ? '▾' : '▸'} Done ({doneTasks.length})
+              </button>
+            )}
+            {showDoneTasks && doneTasks.map((t) => (
+              <div key={t.id} className="card card-tight" style={{ marginBottom: 8, display: 'flex', alignItems: 'flex-start', gap: 11, opacity: 0.7 }}>
+                <button className="fu-task-check done" title="Reopen task" onClick={() => onReopenTask(t)}>✓</button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600, textDecoration: 'line-through' }}>{t.note}</div>
                   <div className="fu-meta" style={{ marginTop: 3 }}>
-                    <span>done</span>{t.doneBy && <span>· {t.doneBy}</span>}{t.doneAt && <span>· {formatDateTime(t.doneAt)}</span>}
+                    <span>Done</span>{(t.doneBy) && <span>· {t.doneBy}</span>}{t.doneAt && <span>· {relDateTime(t.doneAt)}</span>}
                   </div>
                 </div>
               </div>

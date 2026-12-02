@@ -10,7 +10,9 @@ import {
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam,
+  toggleTask, taskDueSoon,
 } from '../utils/followups';
+import { formatDate } from '../utils/format';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
@@ -194,6 +196,26 @@ export default function Followups() {
     .sort((a, b) => (numOf(b.jewelCamNumber) || 0) - (numOf(a.jewelCamNumber) || 0)),
   [activeFollowups]);
 
+  // Every task across all orders, with its order context (for the Tasks view).
+  // Open tasks: dated soonest/overdue first, then undated (newest). Done: recent.
+  const taskList = useMemo(() => {
+    const open = []; const done = [];
+    activeFollowups.forEach((f) => {
+      (f.tasks || []).forEach((t) => {
+        const row = { ...t, orderId: f.id, jewelCamNumber: f.jewelCamNumber, nickname: f.nickname || '', repStage: f.repStage };
+        if (t.done) done.push(row); else open.push(row);
+      });
+    });
+    open.sort((a, b) => {
+      const ad = typeof a.dueDate === 'number'; const bd = typeof b.dueDate === 'number';
+      if (ad && bd) return a.dueDate - b.dueDate;
+      if (ad) return -1; if (bd) return 1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    done.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    return { open, done };
+  }, [activeFollowups]);
+
   const list = useMemo(() => {
     let out = activeFollowups;
     // Put aside (parked) orders drop OUT of every active view by default; the
@@ -281,6 +303,9 @@ export default function Followups() {
           <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')}>List</button>
           <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')}>Map</button>
           <button type="button" className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')}>Notes</button>
+          <button type="button" className={mode === 'tasks' ? 'on' : ''} onClick={() => setMode('tasks')}>
+            Tasks{taskList.open.length > 0 && <span className="fu-tab-badge">{taskList.open.length}</span>}
+          </button>
         </div>
       </div>
 
@@ -336,6 +361,8 @@ export default function Followups() {
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
         ) : mode === 'notes' ? (
           <NotesView followups={notesList} onOpen={(f) => nav(`/followups/${encodeURIComponent(jewelCamId(f.jewelCamNumber))}`)} />
+        ) : mode === 'tasks' ? (
+          <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
         ) : (
           <>
             {/* Filter area */}
@@ -609,6 +636,77 @@ function NotesView({ followups, onOpen }) {
           <NoteBlockFull followup={f} />
         </div>
       ))}
+    </div>
+  );
+}
+
+// Tasks view — every OPEN task across all orders (dated/overdue first, then
+// undated), styled like the Notes view. Done tasks collapse below, out of the
+// way. Tick (with confirm) completes a task; completion is logged to history.
+function TaskRow({ t, onOpen, onDone, onReopen }) {
+  const due = typeof t.dueDate === 'number';
+  const over = due && taskDueSoon(t.dueDate);
+  const who = t.byName || t.by || '';
+  return (
+    <div className={`card card-tight task-row ${t.done ? 'done' : ''} ${over && !t.done ? 'over' : ''}`}>
+      <button
+        className={`fu-task-check ${t.done ? 'done' : ''}`}
+        title={t.done ? 'Reopen task' : 'Mark done'}
+        onClick={() => (t.done ? onReopen(t) : onDone(t))}
+      >{t.done ? '✓' : ''}</button>
+      <div className="task-row-body" onClick={() => onOpen(t.jewelCamNumber)} role="button">
+        <div className={`task-row-text ${t.done ? 'struck' : ''}`}>{t.note}</div>
+        <div className="task-row-meta">
+          <span className="task-row-order">Jewelkam · {t.jewelCamNumber}</span>
+          {t.nickname && <span className="task-row-nick">{t.nickname}</span>}
+          <FuChip stageKey={t.repStage} small />
+        </div>
+        <div className="task-row-sub">
+          {due && (
+            <span className={`task-due-pill ${over && !t.done ? 'over' : ''}`}>
+              {over && !t.done ? '⚠ Due' : '📅'} {formatDate(t.dueDate)}
+            </span>
+          )}
+          {t.done
+            ? <span>Done{t.doneBy ? ` · ${t.doneBy}` : ''}{t.doneAt ? ` · ${relDateTime(t.doneAt)}` : ''}</span>
+            : <span>{who ? `by ${who}` : ''}{t.createdAt ? ` · ${relDateTime(t.createdAt)}` : ''}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TasksView({ tasks, actor, onOpen }) {
+  const [showDone, setShowDone] = useState(false);
+  const { open, done } = tasks;
+  const onDone = async (t) => {
+    if (!window.confirm(`Mark this task done?\n\n“${t.note}”`)) return;
+    try { await toggleTask(t.orderId, t.id, true, actor); } catch (e) { alert(`Could not update: ${e.message || e}`); }
+  };
+  const onReopen = async (t) => {
+    try { await toggleTask(t.orderId, t.id, false, actor); } catch (e) { alert(`Could not update: ${e.message || e}`); }
+  };
+  if (!open.length && !done.length) {
+    return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an order’s detail or a “Take action”.</div>;
+  }
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="fu-count"><b>{open.length}</b> open task{open.length === 1 ? '' : 's'}</div>
+      {open.map((t) => (
+        <TaskRow key={t.id} t={t} onOpen={onOpen} onDone={onDone} onReopen={onReopen} />
+      ))}
+      {open.length === 0 && <p className="faint" style={{ fontSize: 13 }}>No open tasks — all done. 🎉</p>}
+
+      {done.length > 0 && (
+        <>
+          <button className="fu-task-donehead" onClick={() => setShowDone((v) => !v)} style={{ marginTop: 14 }}>
+            {showDone ? '▾' : '▸'} Done ({done.length})
+          </button>
+          {showDone && done.map((t) => (
+            <TaskRow key={t.id} t={t} onOpen={onOpen} onDone={onDone} onReopen={onReopen} />
+          ))}
+        </>
+      )}
     </div>
   );
 }
