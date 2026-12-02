@@ -745,28 +745,56 @@ export async function bulkChangeStage(followups, targetStage, actor) {
   return { ordersChanged, itemsChanged };
 }
 
-// Add a standalone follow-up task (the "Open" flow — not tied to a Take action).
-// Transactional + arrayUnion for both the task and its history entry, so a
-// concurrent sync can neither drop the task nor the log. Logs who/what/when.
-// source:'edit' → a task is NOT a "Take action", so it never marks checked-today.
-export async function addTask(followupId, { note, dueDate }, actor) {
+// ---- Assigned task system -------------------------------------------------
+// Each task has a CREATOR (by*) and an ASSIGNEE (assignee*), plus an embedded
+// per-task history (taskHistory[]). Permissions:
+//   • only the ASSIGNEE (or an admin) can complete/reopen a task;
+//   • the CREATOR (or an admin) can edit / reassign / delete it.
+// Tasks live in the `tasks` array, which the AJKO sync never touches, so the
+// transactional read-modify-write below is safe. Every change also appends an
+// order-history entry (source:'edit' → never counts as "checked today").
+
+export function canCompleteTask(task, actor) {
+  if (!task || !actor) return false;
+  return isAdminActor(actor) || (!!actor.id && actor.id === task.assigneeId);
+}
+export function canManageTask(task, actor) {
+  if (!task || !actor) return false;
+  return isAdminActor(actor) || (!!actor.id && actor.id === task.byId);
+}
+
+const taskHistEntry = (action, actor, detail) => ({
+  action, detail: detail || '', at: Date.now(),
+  by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+});
+const orderHistEntry = (action, result, actor, now) => ({
+  by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+  action, result: result || '', stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
+});
+
+// Create a task. Creator = actor; assignee defaults to the creator but may be any
+// team/admin member. Any user can create a task for anyone.
+export async function addTask(followupId, { note, dueDate, assigneeId, assigneeName }, actor) {
   const text = String(note || '').trim();
   if (!text) throw new Error('Enter a task.');
   const ref = doc(db, 'orderFollowups', followupId);
   const now = Date.now();
   const due = dueDate ? new Date(dueDate).getTime() : null;
+  const asgId = assigneeId || actor?.id || '';
+  const asgName = assigneeName || actor?.name || '';
+  const selfAssigned = asgId === (actor?.id || '');
   const task = {
     id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
     note: text,
     dueDate: Number.isFinite(due) ? due : null,
-    done: false,
-    doneAt: null,
-    doneBy: '',
-    doneById: '',
+    done: false, doneAt: null, doneBy: '', doneById: '',
     createdAt: now,
-    by: actor?.code || actor?.name || 'system',
-    byName: actor?.name || '',
-    byId: actor?.id || '',
+    by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
+    assigneeId: asgId, assigneeName: asgName,
+    taskHistory: [
+      taskHistEntry('created', actor, text),
+      ...(selfAssigned ? [] : [taskHistEntry('assigned', actor, `to ${asgName}`)]),
+    ],
   };
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
@@ -774,20 +802,15 @@ export async function addTask(followupId, { note, dueDate }, actor) {
     tx.update(ref, {
       tasks: arrayUnion(task),
       updatedAt: serverTimestamp(),
-      history: arrayUnion({
-        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-        action: 'Task added',
-        result: task.dueDate ? `“${text}” · due ${new Date(task.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : `“${text}”`,
-        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
-      }),
+      history: arrayUnion(orderHistEntry('Task added',
+        `“${text}”${task.dueDate ? ` · due ${new Date(task.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}${selfAssigned ? '' : ` · for ${asgName}`}`,
+        actor, now)),
     });
   });
   return task;
 }
 
-// Mark a follow-up task done / not-done. Done tasks STAY on the doc (kept as a
-// record). Transactional + arrayUnion history, so it can't be clobbered and the
-// completion (who/when) is logged to the order history. source:'edit'.
+// Complete / reopen — ONLY the assignee or an admin. Records who + when.
 export async function toggleTask(followupId, taskId, done, actor) {
   const ref = doc(db, 'orderFollowups', followupId);
   const now = Date.now();
@@ -797,6 +820,7 @@ export async function toggleTask(followupId, taskId, done, actor) {
     let changed = null;
     const tasks = (snap.data().tasks || []).map((t) => {
       if (t.id !== taskId) return t;
+      if (!canCompleteTask(t, actor)) throw new Error(`Only ${t.assigneeName || 'the assignee'} can complete this task.`);
       changed = t;
       return {
         ...t,
@@ -804,18 +828,98 @@ export async function toggleTask(followupId, taskId, done, actor) {
         doneAt: done ? now : null,
         doneBy: done ? (actor?.name || actor?.code || '') : '',
         doneById: done ? (actor?.id || '') : '',
+        taskHistory: [...(t.taskHistory || []), taskHistEntry(done ? 'done' : 'reopened', actor)],
       };
     });
-    if (!changed) return; // task not found — nothing to do
+    if (!changed) return;
     tx.update(ref, {
       tasks,
       updatedAt: serverTimestamp(),
-      history: arrayUnion({
-        by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-        action: done ? 'Task done' : 'Task reopened',
-        result: `“${changed.note}”`,
-        stageChange: null, itemLetter: null, source: 'edit', timestamp: now,
-      }),
+      history: arrayUnion(orderHistEntry(done ? 'Task done' : 'Task reopened', `“${changed.note}”`, actor, now)),
+    });
+  });
+}
+
+// Edit text / due date — ONLY the creator or an admin.
+export async function editTask(followupId, taskId, { note, dueDate }, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    let detail = null;
+    const tasks = (snap.data().tasks || []).map((t) => {
+      if (t.id !== taskId) return t;
+      if (!canManageTask(t, actor)) throw new Error('Only the task’s creator or an admin can edit it.');
+      const changes = [];
+      const patch = { ...t };
+      const nextNote = note === undefined ? t.note : String(note).trim();
+      if (note !== undefined && nextNote && nextNote !== t.note) { changes.push(`text → “${nextNote}”`); patch.note = nextNote; }
+      if (dueDate !== undefined) {
+        const nd = dueDate ? new Date(dueDate).getTime() : null;
+        if (nd !== (typeof t.dueDate === 'number' ? t.dueDate : null)) {
+          changes.push(`due → ${nd ? new Date(nd).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'none'}`);
+          patch.dueDate = nd;
+        }
+      }
+      if (!changes.length) return t; // nothing changed
+      detail = changes.join('; ');
+      patch.taskHistory = [...(t.taskHistory || []), taskHistEntry('edited', actor, detail)];
+      return patch;
+    });
+    if (!detail) return;
+    tx.update(ref, {
+      tasks,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion(orderHistEntry('Task edited', detail, actor, now)),
+    });
+  });
+}
+
+// Reassign — ONLY the creator or an admin.
+export async function reassignTask(followupId, taskId, { assigneeId, assigneeName }, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    let detail = null;
+    const tasks = (snap.data().tasks || []).map((t) => {
+      if (t.id !== taskId) return t;
+      if (!canManageTask(t, actor)) throw new Error('Only the task’s creator or an admin can reassign it.');
+      if ((assigneeId || '') === (t.assigneeId || '')) return t;
+      detail = `${t.assigneeName || '—'} → ${assigneeName || '—'}`;
+      return {
+        ...t,
+        assigneeId: assigneeId || '', assigneeName: assigneeName || '',
+        taskHistory: [...(t.taskHistory || []), taskHistEntry('reassigned', actor, detail)],
+      };
+    });
+    if (!detail) return;
+    tx.update(ref, {
+      tasks,
+      updatedAt: serverTimestamp(),
+      history: arrayUnion(orderHistEntry('Task reassigned', detail, actor, now)),
+    });
+  });
+}
+
+// Delete — ONLY the creator or an admin. Removed from the tasks array; the order
+// history keeps the record that it existed and was deleted.
+export async function deleteTask(followupId, taskId, actor) {
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const all = snap.data().tasks || [];
+    const target = all.find((t) => t.id === taskId);
+    if (!target) return;
+    if (!canManageTask(target, actor)) throw new Error('Only the task’s creator or an admin can delete it.');
+    tx.update(ref, {
+      tasks: all.filter((t) => t.id !== taskId),
+      updatedAt: serverTimestamp(),
+      history: arrayUnion(orderHistEntry('Task deleted', `“${target.note}”`, actor, now)),
     });
   });
 }

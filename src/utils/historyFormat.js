@@ -9,6 +9,7 @@ export const ACTION_ICON = {
   'Nickname set': '🏷️', Assigned: '👤', 'Note updated': '📝',
   'Note added': '📝', 'Note edited': '📝', 'Note cleared': '📝', Opened: '📂',
   'Task added': '✅', 'Task done': '☑️', 'Task reopened': '🔲',
+  'Task edited': '✏️', 'Task reassigned': '🔁', 'Task deleted': '🗑️',
   'Put aside': '🅿️', 'Brought back': '↩️', Deleted: '🗑️', Removed: '🚫',
 };
 

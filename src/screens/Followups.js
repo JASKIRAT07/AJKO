@@ -10,13 +10,12 @@ import {
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam,
-  toggleTask, taskDueSoon,
 } from '../utils/followups';
-import { formatDate } from '../utils/format';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
 import FollowupCard, { FuChip } from '../components/FollowupCard';
+import TaskCard from '../components/TaskCard';
 import { NoteBlockFull } from '../components/NoteBlock';
 import BottomNav from '../components/BottomNav';
 import CallScreen from '../components/CallScreen';
@@ -362,7 +361,7 @@ export default function Followups() {
         ) : mode === 'notes' ? (
           <NotesView followups={notesList} onOpen={(f) => nav(`/followups/${encodeURIComponent(jewelCamId(f.jewelCamNumber))}`)} />
         ) : mode === 'tasks' ? (
-          <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
+          <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} users={users} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
         ) : (
           <>
             {/* Filter area */}
@@ -642,59 +641,24 @@ function NotesView({ followups, onOpen }) {
 
 // Tasks view — every OPEN task across all orders (dated/overdue first, then
 // undated), styled like the Notes view. Done tasks collapse below, out of the
-// way. Tick (with confirm) completes a task; completion is logged to history.
-function TaskRow({ t, onOpen, onDone, onReopen }) {
-  const due = typeof t.dueDate === 'number';
-  const over = due && taskDueSoon(t.dueDate);
-  const who = t.byName || t.by || '';
-  return (
-    <div className={`card card-tight task-row ${t.done ? 'done' : ''} ${over && !t.done ? 'over' : ''}`}>
-      <button
-        className={`fu-task-check ${t.done ? 'done' : ''}`}
-        title={t.done ? 'Reopen task' : 'Mark done'}
-        onClick={() => (t.done ? onReopen(t) : onDone(t))}
-      >{t.done ? '✓' : ''}</button>
-      <div className="task-row-body" onClick={() => onOpen(t.jewelCamNumber)} role="button">
-        <div className={`task-row-text ${t.done ? 'struck' : ''}`}>{t.note}</div>
-        <div className="task-row-meta">
-          <span className="task-row-order">Jewelkam · {t.jewelCamNumber}</span>
-          {t.nickname && <span className="task-row-nick">{t.nickname}</span>}
-          <FuChip stageKey={t.repStage} small />
-        </div>
-        <div className="task-row-sub">
-          {due && (
-            <span className={`task-due-pill ${over && !t.done ? 'over' : ''}`}>
-              {over && !t.done ? '⚠ Due' : '📅'} {formatDate(t.dueDate)}
-            </span>
-          )}
-          {t.done
-            ? <span>Done{t.doneBy ? ` · ${t.doneBy}` : ''}{t.doneAt ? ` · ${relDateTime(t.doneAt)}` : ''}</span>
-            : <span>{who ? `by ${who}` : ''}{t.createdAt ? ` · ${relDateTime(t.createdAt)}` : ''}</span>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TasksView({ tasks, actor, onOpen }) {
+// way. Uses the shared TaskCard (assignee/permissions/history, tick + confirm).
+function TasksView({ tasks, actor, users, onOpen }) {
   const [showDone, setShowDone] = useState(false);
   const { open, done } = tasks;
-  const onDone = async (t) => {
-    if (!window.confirm(`Mark this task done?\n\n“${t.note}”`)) return;
-    try { await toggleTask(t.orderId, t.id, true, actor); } catch (e) { alert(`Could not update: ${e.message || e}`); }
-  };
-  const onReopen = async (t) => {
-    try { await toggleTask(t.orderId, t.id, false, actor); } catch (e) { alert(`Could not update: ${e.message || e}`); }
-  };
   if (!open.length && !done.length) {
     return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an order’s detail or a “Take action”.</div>;
   }
+  const card = (t) => (
+    <TaskCard
+      key={t.id} task={t} followupId={t.orderId} actor={actor} users={users}
+      showOrder orderNo={t.jewelCamNumber} nickname={t.nickname} repStage={t.repStage}
+      onOpenOrder={onOpen}
+    />
+  );
   return (
     <div style={{ marginTop: 12 }}>
       <div className="fu-count"><b>{open.length}</b> open task{open.length === 1 ? '' : 's'}</div>
-      {open.map((t) => (
-        <TaskRow key={t.id} t={t} onOpen={onOpen} onDone={onDone} onReopen={onReopen} />
-      ))}
+      {open.map(card)}
       {open.length === 0 && <p className="faint" style={{ fontSize: 13 }}>No open tasks — all done. 🎉</p>}
 
       {done.length > 0 && (
@@ -702,9 +666,7 @@ function TasksView({ tasks, actor, onOpen }) {
           <button className="fu-task-donehead" onClick={() => setShowDone((v) => !v)} style={{ marginTop: 14 }}>
             {showDone ? '▾' : '▸'} Done ({done.length})
           </button>
-          {showDone && done.map((t) => (
-            <TaskRow key={t.id} t={t} onOpen={onOpen} onDone={onDone} onReopen={onReopen} />
-          ))}
+          {showDone && done.map(card)}
         </>
       )}
     </div>
