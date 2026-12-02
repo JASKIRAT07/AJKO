@@ -362,7 +362,10 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
           </button>
         )}
         {!followup.closed && !parked && (
-          <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}>📞 Take action</button>
+          <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}
+            title={multi ? 'Opens the order to pick an item' : 'Take action on this item'}>
+            {multi ? '📞 Take action →' : '📞 Take action'}
+          </button>
         )}
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
