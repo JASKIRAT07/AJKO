@@ -367,8 +367,12 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
 
-      {/* Diary note preview (when present) — sticky-note chip, below the buttons */}
-      {followup.note && <NoteChip followup={followup} onClick={go} />}
+      {/* Per-item notes — one sticky-note chip per item that has a note. */}
+      {Object.entries(followup.notesByLetter || {}).map(([letter, note]) => {
+        const it = (followup.items || []).find((x) => x.letter === letter);
+        const label = `${letter}${it && it.name ? ` · ${it.name}` : ''}`;
+        return <NoteChip key={letter} note={note} itemLabel={label} onClick={go} />;
+      })}
 
       {showAction && items[0] && (
         <ActionModal followup={followup} itemLetter={items[0].letter} actor={profile} onClose={() => setShowAction(false)} />

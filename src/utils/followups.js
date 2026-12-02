@@ -3,7 +3,7 @@
 // them) and keeps all its own state in `orderFollowups`. The follow-up stage
 // list below is INDEPENDENT of the order pipeline (src/utils/format.js STAGES).
 import {
-  doc, getDoc, getDocs, collection, addDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion, runTransaction,
+  doc, getDoc, getDocs, collection, addDoc, setDoc, updateDoc, serverTimestamp, writeBatch, arrayUnion, runTransaction, deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { toDate, STAGE_ORDER } from './format';
@@ -166,8 +166,6 @@ export function decorateFollowup(f) {
   // counts/derivations. An order with NO active items drops out of the board.
   const activeItems = items.filter((it) => !it.removed && !it.deleted);
   const removed = items.length > 0 && activeItems.length === 0;
-  const tasks = f.tasks || [];
-  const openTasks = tasks.filter((t) => !t.done);
   const status = deriveStatus(activeItems);
   // "Closed" = every active item is done or cancelled (fulfilled / Ready NPD /
   // customer cancelled). Such orders aren't being worked, so they must not show
@@ -183,6 +181,27 @@ export function decorateFollowup(f) {
   const lastEntry = (f.history || []).reduce(
     (best, h) => (!best || (h.timestamp || 0) > (best.timestamp || 0) ? h : best), null,
   );
+  // Per-item notes. New per-item notes live in f.itemNotes (keyed by letter).
+  // A legacy ORDER-level note (f.note) is surfaced under the FIRST active item so
+  // nothing is lost; an explicit per-item note for that letter overrides it.
+  const firstActiveLetter = (activeItems[0] || items[0] || {}).letter || 'A';
+  const notesByLetter = {};
+  if (f.note) {
+    notesByLetter[firstActiveLetter] = {
+      text: f.note, byName: f.noteBy || '', at: f.noteAt || null,
+      editedBy: f.noteEditedBy || '', editedAt: f.noteEditedAt || null, legacy: true,
+    };
+  }
+  Object.entries(f.itemNotes || {}).forEach(([letter, n]) => {
+    if (n && String(n.text || '').trim()) notesByLetter[letter] = { ...n, legacy: false };
+  });
+  // Tasks resolve their item: a legacy task with no itemLetter → the first item.
+  const itemNameByLetter = {};
+  items.forEach((it) => { itemNameByLetter[it.letter] = it.name || ''; });
+  const tasksDecorated = (f.tasks || []).map((t) => {
+    const letter = t.itemLetter || firstActiveLetter;
+    return { ...t, itemLetter: letter, itemName: itemNameByLetter[letter] || '' };
+  });
   return {
     ...f,
     items,
@@ -192,6 +211,8 @@ export function decorateFollowup(f) {
     closed,
     putAside,
     note: f.note || '',
+    firstActiveLetter,
+    notesByLetter,
     lastEntry,
     repStage: repStageOf(activeItems),
     dueMs: earliestDue(activeItems),
@@ -202,9 +223,9 @@ export function decorateFollowup(f) {
     // deletes carry a source and never count. Single-item: any action today.
     // Multi-item: every active item must have been actioned today (rule 5).
     checkedToday: checkedTodayFor(f, activeItems),
-    tasks,
-    openTasks,
-    attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
+    tasks: tasksDecorated,
+    openTasks: tasksDecorated.filter((t) => !t.done),
+    attention: status !== 'complete' && !removed && tasksDecorated.some((t) => !t.done && taskDueSoon(t.dueDate)),
     nickname: f.nickname || '',
     urgent: !!f.urgent,
   };
@@ -774,7 +795,7 @@ const orderHistEntry = (action, result, actor, now) => ({
 
 // Create a task. Creator = actor; assignee defaults to the creator but may be any
 // team/admin member. Any user can create a task for anyone.
-export async function addTask(followupId, { note, dueDate, assigneeId, assigneeName }, actor) {
+export async function addTask(followupId, { note, dueDate, assigneeId, assigneeName, itemLetter }, actor) {
   const text = String(note || '').trim();
   if (!text) throw new Error('Enter a task.');
   const ref = doc(db, 'orderFollowups', followupId);
@@ -786,6 +807,7 @@ export async function addTask(followupId, { note, dueDate, assigneeId, assigneeN
   const task = {
     id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
     note: text,
+    itemLetter: itemLetter || null, // which item this task belongs to
     dueDate: Number.isFinite(due) ? due : null,
     done: false, doneAt: null, doneBy: '', doneById: '',
     createdAt: now,
@@ -1040,6 +1062,56 @@ export async function setFollowupNote(followupId, note, actor) {
       // Edit of an existing authored note — keep the original author, stamp the editor.
       update.noteEditedBy = whoName; update.noteEditedById = whoId; update.noteEditedAt = now;
     }
+    tx.update(ref, update);
+  });
+}
+
+// Per-ITEM note — each item (A, B, C…) has its own note, stored in the itemNotes
+// map (keyed by letter). Transactional + logged. On the first per-item write to
+// the letter that carries the legacy ORDER-level note (f.note), the legacy note
+// is migrated away (cleared) so it isn't shown twice. Existing order notes are
+// never lost — they surface under the first item until edited.
+export async function setItemNote(followupId, itemLetter, text, actor) {
+  const next = String(text || '').trim();
+  const ref = doc(db, 'orderFollowups', followupId);
+  const now = Date.now();
+  const whoName = actor?.name || actor?.code || '';
+  const whoId = actor?.id || '';
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const data = snap.data();
+    const map = data.itemNotes || {};
+    const existing = map[itemLetter] || null;
+    // First active item letter (carries the legacy order-level note).
+    const act = (data.items || []).filter((it) => !it.removed && !it.deleted);
+    const firstLetter = (act[0] || (data.items || [])[0] || {}).letter || 'A';
+    const legacyHere = !existing && !!data.note && itemLetter === firstLetter;
+    const prevText = existing ? String(existing.text || '').trim() : (legacyHere ? String(data.note || '').trim() : '');
+    if (next === prevText) return; // no change
+
+    const itemName = (act.find((it) => it.letter === itemLetter) || {}).name || '';
+    const update = { updatedAt: serverTimestamp() };
+    if (!next) {
+      update[`itemNotes.${itemLetter}`] = deleteField();
+    } else {
+      const base = existing || (legacyHere ? { byName: data.noteBy || '', byId: data.noteById || '', at: data.noteAt || now } : null);
+      update[`itemNotes.${itemLetter}`] = base
+        ? { text: next, byName: base.byName || '', byId: base.byId || '', at: base.at || now, editedBy: whoName, editedById: whoId, editedAt: now }
+        : { text: next, byName: whoName, byId: whoId, at: now, editedBy: '', editedById: '', editedAt: null };
+    }
+    // Migrate the legacy order-level note off this letter so it isn't duplicated.
+    if (legacyHere) {
+      update.note = ''; update.noteBy = null; update.noteById = null; update.noteAt = null;
+      update.noteEditedBy = null; update.noteEditedById = null; update.noteEditedAt = null;
+    }
+    update.history = arrayUnion({
+      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: whoId,
+      action: next ? (prevText ? 'Note edited' : 'Note added') : 'Note cleared',
+      result: next ? `Item ${itemLetter}${itemName ? ` (${itemName})` : ''}: “${next}”` : `Item ${itemLetter} note cleared`,
+      field: 'note', fromValue: prevText, toValue: next,
+      stageChange: null, itemLetter, source: 'edit', timestamp: now,
+    });
     tx.update(ref, update);
   });
 }

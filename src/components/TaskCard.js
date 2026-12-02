@@ -70,9 +70,10 @@ export default function TaskCard({
         <div className="task-card-body">
           <div className={`task-card-text ${task.done ? 'struck' : ''}`}>{task.note}</div>
 
-          {(showOrder || nickname) && (
+          {(showOrder || nickname || task.itemLetter) && (
             <div className="task-card-order" onClick={() => onOpenOrder && onOpenOrder(orderNo)} role={onOpenOrder ? 'button' : undefined}>
               {showOrder && <span className="task-row-order">Jewelkam · {orderNo}</span>}
+              {task.itemLetter && <span className="task-item-tag">Item {task.itemLetter}{task.itemName ? ` · ${task.itemName}` : ''}</span>}
               {nickname && <span className="task-row-nick">{nickname}</span>}
               {repStage && <FuChip stageKey={repStage} small />}
             </div>

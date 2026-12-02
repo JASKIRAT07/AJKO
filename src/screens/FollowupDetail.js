@@ -8,7 +8,7 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   addTask, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest, fuStage, FU_STAGES, setFollowupNote, setFollowupPutAside,
+  createDeleteRequest, fuStage, FU_STAGES, setItemNote, setFollowupPutAside,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -35,9 +35,9 @@ export default function FollowupDetail() {
   const [editing, setEditing] = useState(null); // manual itemLetter being edited
   const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '', metal: '' });
   const [nick, setNick] = useState('');
-  const [note, setNote] = useState('');
   const [taskText, setTaskText] = useState('');
   const [taskDue, setTaskDue] = useState('');
+  const [taskItem, setTaskItem] = useState(''); // '' = first active item
   const [taskAsg, setTaskAsg] = useState(''); // '' = assign to me
   const [taskBusy, setTaskBusy] = useState(false);
   const [showDoneTasks, setShowDoneTasks] = useState(false);
@@ -54,8 +54,6 @@ export default function FollowupDetail() {
   const storedNick = (f && f.nickname) || '';
   // Keep the nickname input in sync with the stored value (incl. after a save).
   useEffect(() => { setNick(storedNick); }, [storedNick]);
-  const storedNote = (f && f.note) || '';
-  useEffect(() => { setNote(storedNote); }, [storedNote]);
   const assignable = users.filter((u) => u.role === 'team' || u.role === 'admin');
   // Resolve the current assignee to a selectable id even if only a name is
   // stored (e.g. the default "Harpreet" created before users loaded).
@@ -119,13 +117,14 @@ export default function FollowupDetail() {
     if (!taskText.trim()) return;
     setTaskBusy(true);
     const asg = taskAsg ? (users || []).find((u) => u.id === taskAsg) : null;
+    const letter = taskItem || f.firstActiveLetter || 'A';
     try {
       await addTask(fid, {
-        note: taskText, dueDate: taskDue || null,
+        note: taskText, dueDate: taskDue || null, itemLetter: letter,
         assigneeId: asg ? asg.id : (profile?.id || ''),
         assigneeName: asg ? asg.name : (profile?.name || ''),
       }, { ...profile, isAdmin });
-      setTaskText(''); setTaskDue(''); setTaskAsg('');
+      setTaskText(''); setTaskDue(''); setTaskAsg(''); setTaskItem('');
     } catch (e) { alert(`Could not add task: ${e.message || e}`); }
     setTaskBusy(false);
   };
@@ -273,8 +272,13 @@ export default function FollowupDetail() {
             placeholder="New task — e.g. ask Papaji if saman reached shop"
             onKeyDown={(e) => { if (e.key === 'Enter') onAddTask(); }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-            <input className="input" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} style={{ flex: '1 1 120px' }} title="Optional due date" />
-            <select className="select" value={taskAsg} onChange={(e) => setTaskAsg(e.target.value)} style={{ flex: '1 1 120px' }} title="Assign to">
+            {(f.activeItems.length > 1) && (
+              <select className="select" value={taskItem} onChange={(e) => setTaskItem(e.target.value)} style={{ flex: '1 1 110px' }} title="Which item">
+                {f.activeItems.map((it) => <option key={it.letter} value={it.letter}>Item {it.letter}{it.name ? ` · ${it.name}` : ''}</option>)}
+              </select>
+            )}
+            <input className="input" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} style={{ flex: '1 1 110px' }} title="Optional due date" />
+            <select className="select" value={taskAsg} onChange={(e) => setTaskAsg(e.target.value)} style={{ flex: '1 1 110px' }} title="Assign to">
               <option value="">Assign to me</option>
               {staffUsers.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === profile?.id ? ' (me)' : ''}</option>)}
             </select>
@@ -366,20 +370,11 @@ export default function FollowupDetail() {
           </div>
         )}
 
-        {/* Diary note — a standing free-text note about this order (one per order) */}
-        <div className="section-title">Note (diary)</div>
-        {f.note && <NoteBlockFull followup={f} />}
-        <div className="card card-tight" style={{ marginBottom: 12 }}>
-          <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 68 }}
-            placeholder="Standing note about this order — e.g. ask Papaji about the stone, customer wants before Diwali" />
-          {note.trim() !== storedNote && (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => setNote(storedNote)}>Cancel</button>
-              <button className="btn btn-primary" style={{ flex: 1 }}
-                onClick={() => setFollowupNote(fid, note, profile).catch((e) => alert(`Could not save: ${e.message || e}`))}>Save note</button>
-            </div>
-          )}
-        </div>
+        {/* Per-item notes — each item has its own note (sticky-note style). */}
+        <div className="section-title">Notes</div>
+        {(f.activeItems.length ? f.activeItems : f.items).map((it) => (
+          <ItemNote key={it.letter} fid={fid} item={it} note={f.notesByLetter[it.letter]} actor={profile} />
+        ))}
 
         {/* Nickname — kept visible, near the bottom */}
         <div className="section-title">Nickname</div>
@@ -435,6 +430,37 @@ export default function FollowupDetail() {
       </div>
 
       {acting && <ActionModal followup={f} itemLetter={acting} actor={profile} onClose={() => setActing(null)} />}
+    </div>
+  );
+}
+
+// Per-item note — shows the saved note (sticky-note block) + an inline editor.
+// Writes to itemNotes via setItemNote (migrates a legacy order note on first save).
+function ItemNote({ fid, item, note, actor }) {
+  const stored = (note && note.text) || '';
+  const [val, setVal] = useState(stored);
+  useEffect(() => { setVal(stored); }, [stored]);
+  const [busy, setBusy] = useState(false);
+  const label = `${item.letter}${item.name ? ` · ${item.name}` : ''}`;
+  const dirty = val.trim() !== stored.trim();
+  const save = async () => {
+    setBusy(true);
+    try { await setItemNote(fid, item.letter, val, actor); }
+    catch (e) { alert(`Could not save: ${e.message || e}`); }
+    setBusy(false);
+  };
+  return (
+    <div className="card card-tight" style={{ marginBottom: 10 }}>
+      <div className="item-note-head">Item {label}</div>
+      {note && note.text && <NoteBlockFull note={note} />}
+      <textarea className="textarea" value={val} onChange={(e) => setVal(e.target.value)} style={{ minHeight: 58 }}
+        placeholder={`Note for item ${item.letter}…`} />
+      {dirty && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => setVal(stored)}>Cancel</button>
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save note'}</button>
+        </div>
+      )}
     </div>
   );
 }

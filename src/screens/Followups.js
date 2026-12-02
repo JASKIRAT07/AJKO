@@ -189,11 +189,22 @@ export default function Followups() {
     return m;
   }, [rawOrders]);
 
-  // All orders that have a diary note (for the Notes list view), newest first.
-  const notesList = useMemo(() => activeFollowups
-    .filter((f) => f.note)
-    .sort((a, b) => (numOf(b.jewelCamNumber) || 0) - (numOf(a.jewelCamNumber) || 0)),
-  [activeFollowups]);
+  // Every item-note across orders (for the Notes list view), newest order first.
+  const notesList = useMemo(() => {
+    const rows = [];
+    [...activeFollowups]
+      .sort((a, b) => (numOf(b.jewelCamNumber) || 0) - (numOf(a.jewelCamNumber) || 0))
+      .forEach((f) => {
+        Object.entries(f.notesByLetter || {}).forEach(([letter, note]) => {
+          const it = (f.items || []).find((x) => x.letter === letter);
+          rows.push({
+            key: `${f.id}_${letter}`, orderId: f.id, jewelCamNumber: f.jewelCamNumber,
+            nickname: f.nickname, repStage: f.repStage, letter, itemName: (it && it.name) || '', note,
+          });
+        });
+      });
+    return rows;
+  }, [activeFollowups]);
 
   // Every task across all orders, with its order context (for the Tasks view).
   // Open tasks: dated soonest/overdue first, then undated (newest). Done: recent.
@@ -224,7 +235,7 @@ export default function Followups() {
     // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
     // orders outside today). No filter is auto-selected when Today turns on.
     if (todayMode) out = out.filter((f) => todayReasons.has(f.id));
-    if (hasNote) out = out.filter((f) => f.note);
+    if (hasNote) out = out.filter((f) => Object.keys(f.notesByLetter || {}).length > 0);
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
@@ -359,7 +370,7 @@ export default function Followups() {
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
         ) : mode === 'notes' ? (
-          <NotesView followups={notesList} onOpen={(f) => nav(`/followups/${encodeURIComponent(jewelCamId(f.jewelCamNumber))}`)} />
+          <NotesView rows={notesList} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
         ) : mode === 'tasks' ? (
           <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} users={users} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
         ) : (
@@ -618,21 +629,21 @@ function MapGrid({ grid, byNum, tombstones, onTile }) {
 }
 
 // Notes list view — every order that has a diary note, scannable in one place.
-function NotesView({ followups, onOpen }) {
-  if (!followups.length) {
-    return <div className="empty"><div className="big">📝</div>No notes yet. Add one from an order’s detail.</div>;
+function NotesView({ rows, onOpen }) {
+  if (!rows.length) {
+    return <div className="empty"><div className="big">📝</div>No notes yet. Add one from an item on an order’s detail.</div>;
   }
   return (
     <div style={{ marginTop: 12 }}>
-      <div className="fu-count"><b>{followups.length}</b> order{followups.length === 1 ? '' : 's'} with a note</div>
-      {followups.map((f) => (
-        <div key={f.id} className="card card-tight note-list-card" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(f)}>
+      <div className="fu-count"><b>{rows.length}</b> note{rows.length === 1 ? '' : 's'}</div>
+      {rows.map((r) => (
+        <div key={r.key} className="card card-tight note-list-card" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(r.jewelCamNumber)}>
           <div className="note-list-head">
-            <span className="note-list-num">Jewelkam · {f.jewelCamNumber}</span>
-            <FuChip stageKey={f.repStage} small />
+            <span className="note-list-num">Jewelkam · {r.jewelCamNumber} · Item {r.letter}{r.itemName ? ` (${r.itemName})` : ''}</span>
+            <FuChip stageKey={r.repStage} small />
           </div>
-          {f.nickname && <div className="faint" style={{ fontSize: 12.5, marginTop: 2 }}>{f.nickname}</div>}
-          <NoteBlockFull followup={f} />
+          {r.nickname && <div className="faint" style={{ fontSize: 12.5, marginTop: 2 }}>{r.nickname}</div>}
+          <NoteBlockFull note={r.note} />
         </div>
       ))}
     </div>
