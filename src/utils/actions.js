@@ -25,6 +25,11 @@ export async function setStage(order, toStage, actor) {
     byName: actor?.name || '',
     byId: actor?.id || '',
     at: Date.now(),
+    // Ready NPD / Order fulfilled are ALSO written to the tracker history below
+    // (markItem*), so flag them trackerLogged → the AJKO→tracker sync won't log a
+    // duplicate mirror. Other stage moves have no tracker logger, so the sync is
+    // their single tracker history line.
+    ...((toStage === 'ready_npd' || toStage === 'order_fulfilled') ? { trackerLogged: true } : {}),
   };
   await updateDoc(doc(db, 'orders', order.id), {
     stage: toStage,

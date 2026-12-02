@@ -311,6 +311,10 @@ export async function pushStageToOrder(orderId, fuStageKey, actor) {
       byName: actor?.name || '',
       byId: actor?.id || '',
       at: Date.now(),
+      // This move is ALREADY recorded in the tracker's own history (a Take-action
+      // logged it here). The AJKO→tracker reconcile skips logging a mirror entry
+      // for trackerLogged moves, so the action is never duplicated.
+      trackerLogged: true,
     }),
   });
 }
@@ -389,9 +393,12 @@ function reconcileGroupItems(baseItems, g, ctx) {
         // name, supplier/channel code, due date, AO number. EXCEPT a tracker-only
         // stage (e.g. Order fulfilled) a human set — keep it.
         const mapped = mapOrderStage(o.stage);
-        // Keep the item's stage if it's tracker-only OR the order stage is
-        // unknown — never revert to a default.
-        const nextStage = (!mapped || FU_TRACKER_ONLY.includes(it.stage)) ? it.stage : mapped;
+        // Keep the item's stage if it's tracker-only, TERMINAL (a human marked it
+        // Ready NPD / Order fulfilled — the sync must never drag it backwards),
+        // or the order stage is unknown. This stops the fulfilled↔vendor-ready
+        // ping-pong where the AJKO order and the tracker fight each other.
+        const nextStage = (!mapped || FU_TRACKER_ONLY.includes(it.stage) || FU_TERMINAL.includes(it.stage))
+          ? it.stage : mapped;
         const nm = o.itemName || '—';
         const sc = supplierCodeOf(o.channelId);
         const due = ms(o.dueDate);
@@ -399,14 +406,24 @@ function reconcileGroupItems(baseItems, g, ctx) {
         const mt = o.metal || '';
         if (it.stage !== nextStage || it.name !== nm || it.supplierCode !== sc || it.dueDate !== due || it.appOrderNo !== ao || (it.metal || '') !== mt) {
           changed = true;
-          if (it.stage !== nextStage) { // only a stage move is worth a history line
+          if (it.stage !== nextStage) { // a stage move — mirror it; log ONLY genuine order-side moves
             const last = (o.stageHistory || []).slice(-1)[0] || {};
-            histEntries.push({
-              by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
-              action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(nextStage).label}`,
-              stageChange: `${it.letter} → ${fuStage(nextStage).label}`, itemLetter: it.letter,
-              source: 'ajko-sync', timestamp: Date.now(),
-            });
+            // A move already recorded in the tracker history — a Take-action
+            // (pushStageToOrder) OR an Orders-screen Ready-NPD/Fulfilled that
+            // markItem* logged — carries trackerLogged on its AJKO stageHistory
+            // entry, so we skip the mirror here (no duplicate). Only a genuine,
+            // not-yet-logged Orders-screen move gets a sync history line.
+            // Idempotent: the entry's timestamp = the source move's `at`, so a
+            // repeat reconcile of the same move can't append a second copy.
+            if (!last.trackerLogged) {
+              histEntries.push({
+                by: last.by || 'Karigar', byName: last.byName || '', byId: last.byId || '',
+                action: 'Stage updated', result: `${fuStage(it.stage).label} → ${fuStage(nextStage).label}`,
+                stageChange: `${it.letter} → ${fuStage(nextStage).label}`, itemLetter: it.letter,
+                fromStage: it.stage, toStage: nextStage,
+                source: 'ajko-sync', timestamp: ms(last.at) || Date.now(),
+              });
+            }
           }
           return { ...it, stage: nextStage, name: nm, supplierCode: sc, dueDate: due, appOrderNo: ao, metal: mt };
         }
