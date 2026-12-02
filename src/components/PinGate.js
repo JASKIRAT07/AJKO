@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { hasPin, verifyPin, setUserPin } from '../utils/pin';
 
@@ -72,6 +72,25 @@ function PinScreen({ profile, onUnlock, onSignOut }) {
     if (next.length === 4) submit(next);
   };
   const onBack = () => { if (!busy) setEntry((e) => e.slice(0, -1)); };
+
+  // Desktop: type the PIN on the physical keyboard (digits + Backspace).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (busy) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        if (entry.length >= 4) return;
+        const next = entry + e.key;
+        setEntry(next); setErr('');
+        if (next.length === 4) submit(next);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setEntry((v) => v.slice(0, -1));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, entry, submit]);
 
   const title = phase === 'new' ? 'Set a 4-digit PIN'
     : phase === 'confirm' ? 'Confirm your PIN'
