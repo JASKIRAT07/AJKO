@@ -927,20 +927,38 @@ body {
   :root[data-theme='dark'] .note-full-who b { color: #f0dca0; }
 }
 
-/* Last-action summary on the card (compact timeline row) */
-.fu2-last {
-  display: flex; align-items: center; gap: 8px; margin: 0 14px 8px; padding: 6px 10px;
-  background: var(--bg, #f7f3ee); border-radius: 9px; font-size: 12.5px; color: var(--ink-soft);
+/* "Last update" on the card — mirrors the order-detail history entry. */
+.fu2-hist { margin: 0 14px 10px; }
+.fu2-hist-label {
+  font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase;
+  color: var(--ink-faint); margin-bottom: 4px;
 }
-.fu2-last-dot {
+.fu2-hist-entry {
+  display: flex; align-items: flex-start; gap: 9px;
+  background: var(--bg, #f7f3ee); border-radius: 10px; padding: 8px 10px;
+}
+.fu2-hist-dot {
   flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; display: grid;
-  place-items: center; color: #fff; font-size: 10px; font-weight: 800;
+  place-items: center; color: #fff; font-size: 10px; font-weight: 800; margin-top: 1px;
 }
-.fu2-last-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fu2-last-chip { font-weight: 800; color: var(--ink); white-space: nowrap; }
-.fu2-last-who { color: var(--ink); font-weight: 700; }
-.fu2-last-note { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.fu2-last-time { flex: 0 0 auto; color: var(--ink-faint); white-space: nowrap; }
+.fu2-hist-main { flex: 1; min-width: 0; }
+.fu2-hist-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fu2-hist-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  font-weight: 700; font-size: 12px;
+}
+.fu2-hist-chip.act { background: rgba(79, 70, 229, .10); color: #4a4de0; }
+.fu2-hist-chip.sys { background: var(--line); color: var(--ink-soft); }
+.fu2-hist-isub { font-size: 12.5px; color: var(--ink-soft); }
+.fu2-hist-who { font-size: 13px; color: var(--ink); font-weight: 700; }
+.fu2-hist-time { margin-left: auto; flex: 0 0 auto; font-size: 11.5px; color: var(--ink-faint); white-space: nowrap; }
+.fu2-hist-move { font-size: 12.5px; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fu2-hist-stage { font-weight: 700; }
+.fu2-hist-arrow { color: var(--ink-faint); }
+.fu2-hist-note {
+  margin: 5px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.4;
+  word-break: break-word;
+}
 
 /* Admin-only Put aside button */
 .fu2-aside-btn {
@@ -1004,8 +1022,8 @@ body {
 .htl-arrow { color: var(--ink-faint); }
 .htl-extra { margin: 0 0 5px; font-size: 13px; color: var(--ink-soft); }
 .htl-note {
-  margin: 0; font-size: 13px; color: var(--ink-soft); line-height: 1.5;
-  background: var(--bg, #f4f4f5); padding: 7px 10px; border-radius: 8px;
+  margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.45;
+  background: var(--bg, #f4f4f5); padding: 8px 11px; border-radius: 8px;
 }
 
 /* ===== Order Follow-up — tasks / nickname / urgent ===================== */

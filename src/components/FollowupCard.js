@@ -317,16 +317,34 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         {openTasks.length > 0 && <span className={`fu-taskflag ${followup.attention ? 'due' : ''}`}>⚑ {openTasks.length}</span>}
       </div>
 
-      {/* Last action — the single most-recent history entry, timeline style */}
+      {/* Last update — most-recent history entry, matching the detail timeline
+          (who · action chip · item · stage→stage in colour · result · time). */}
       {lastEntry && (
-        <div className="fu2-last" onClick={go}>
-          <span className="fu2-last-dot" style={{ background: avatarColor(lastBy) }}>{avatarInitial(lastBy)}</span>
-          <span className="fu2-last-main">
-            <span className="fu2-last-chip">{eventIcon(lastEntry)} {eventLabel(lastEntry)}</span>
-            <b className="fu2-last-who">{lastBy}</b>
-            {lastEntry.result ? <span className="fu2-last-note">“{lastEntry.result}”</span> : null}
-          </span>
-          <span className="fu2-last-time">{relDateTime(lastEntry.timestamp)}</span>
+        <div className="fu2-hist" onClick={go}>
+          <div className="fu2-hist-label">Last update</div>
+          <div className="fu2-hist-entry">
+            <span className="fu2-hist-dot" style={{ background: avatarColor(lastBy) }}>{avatarInitial(lastBy)}</span>
+            <div className="fu2-hist-main">
+              <div className="fu2-hist-top">
+                <span className={`fu2-hist-chip ${lastEntry.source === 'action' || (!lastEntry.source && lastEntry.action) ? 'act' : 'sys'}`}>{eventIcon(lastEntry)} {eventLabel(lastEntry)}</span>
+                {lastEntry.itemLetter && <span className="fu2-hist-isub">· Item {lastEntry.itemLetter}{lastEntry.itemName ? ` (${lastEntry.itemName})` : ''}</span>}
+                <b className="fu2-hist-who">{lastBy}</b>
+                <span className="fu2-hist-time">{relDateTime(lastEntry.timestamp)}</span>
+              </div>
+              {lastEntry.toStage && (
+                <div className="fu2-hist-move">
+                  {lastEntry.fromStage && (
+                    <>
+                      <span className="fu2-hist-stage" style={{ color: fuStage(lastEntry.fromStage).color }}>{fuStage(lastEntry.fromStage).label}</span>
+                      <span className="fu2-hist-arrow">→</span>
+                    </>
+                  )}
+                  <span className="fu2-hist-stage" style={{ color: fuStage(lastEntry.toStage).color }}>{fuStage(lastEntry.toStage).label}</span>
+                </div>
+              )}
+              {lastEntry.result ? <p className="fu2-hist-note">“{lastEntry.result}”</p> : null}
+            </div>
+          </div>
         </div>
       )}
 
