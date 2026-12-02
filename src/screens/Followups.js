@@ -9,7 +9,7 @@ import {
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
-  FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam,
+  FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam, taskDueSoon,
 } from '../utils/followups';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
@@ -650,15 +650,33 @@ function NotesView({ rows, onOpen }) {
   );
 }
 
-// Tasks view — every OPEN task across all orders (dated/overdue first, then
-// undated), styled like the Notes view. Done tasks collapse below, out of the
-// way. Uses the shared TaskCard (assignee/permissions/history, tick + confirm).
+// Tasks view — every task across all orders, styled like the Notes view. Open
+// tasks primary (dated/overdue first, undated last); done tasks collapse below.
+// Filters (display only): Assigned-to + Created-by (person) and a date view
+// (By due date / Today). They combine. Default = my assigned open tasks.
 function TasksView({ tasks, actor, users, onOpen }) {
   const [showDone, setShowDone] = useState(false);
-  const { open, done } = tasks;
-  if (!open.length && !done.length) {
-    return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an order’s detail or a “Take action”.</div>;
+  const [assignedTo, setAssignedTo] = useState('me'); // 'me' | '' (anyone) | userId
+  const [createdBy, setCreatedBy] = useState('');     // '' (anyone) | 'me' | userId
+  const [dateMode, setDateMode] = useState('due');    // 'due' (all, due-sorted) | 'today'
+  const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
+  const myId = actor?.id || '';
+
+  if (!tasks.open.length && !tasks.done.length) {
+    return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an item’s Tasks on an order.</div>;
   }
+
+  const match = (t) => {
+    if (assignedTo === 'me') { if (t.assigneeId !== myId) return false; }
+    else if (assignedTo) { if (t.assigneeId !== assignedTo) return false; }
+    if (createdBy === 'me') { if (t.byId !== myId) return false; }
+    else if (createdBy) { if (t.byId !== createdBy) return false; }
+    if (dateMode === 'today' && !taskDueSoon(t.dueDate)) return false;
+    return true;
+  };
+  const open = tasks.open.filter(match);
+  const done = tasks.done.filter(match);
+
   const card = (t) => (
     <TaskCard
       key={t.id} task={t} followupId={t.orderId} actor={actor} users={users}
@@ -666,11 +684,40 @@ function TasksView({ tasks, actor, users, onOpen }) {
       onOpenOrder={onOpen}
     />
   );
+  // Insert a "no due date" divider before the first undated task (By-due-date view).
+  const openList = [];
+  let dividerDone = false;
+  open.forEach((t) => {
+    if (dateMode === 'due' && !dividerDone && typeof t.dueDate !== 'number') {
+      dividerDone = true;
+      openList.push(<div key="nodate" className="task-nodate-div">— No due date —</div>);
+    }
+    openList.push(card(t));
+  });
+
   return (
     <div style={{ marginTop: 12 }}>
-      <div className="fu-count"><b>{open.length}</b> open task{open.length === 1 ? '' : 's'}</div>
-      {open.map(card)}
-      {open.length === 0 && <p className="faint" style={{ fontSize: 13 }}>No open tasks — all done. 🎉</p>}
+      {/* Filters */}
+      <div className="task-filters">
+        <select className="select" value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} title="Assigned to">
+          <option value="me">Assigned to me</option>
+          <option value="">Assigned · anyone</option>
+          {staff.map((u) => <option key={u.id} value={u.id}>Assigned · {u.name}</option>)}
+        </select>
+        <select className="select" value={createdBy} onChange={(e) => setCreatedBy(e.target.value)} title="Created by">
+          <option value="">Created · anyone</option>
+          <option value="me">Created by me</option>
+          {staff.map((u) => <option key={u.id} value={u.id}>Created · {u.name}</option>)}
+        </select>
+        <div className="fu-seg task-date-seg">
+          <button type="button" className={dateMode === 'due' ? 'on' : ''} onClick={() => setDateMode('due')}>By due date</button>
+          <button type="button" className={dateMode === 'today' ? 'on' : ''} onClick={() => setDateMode('today')}>Today</button>
+        </div>
+      </div>
+
+      <div className="fu-count"><b>{open.length}</b> open task{open.length === 1 ? '' : 's'}{dateMode === 'today' ? ' · due today / overdue' : ''}</div>
+      {openList}
+      {open.length === 0 && <p className="faint" style={{ fontSize: 13 }}>No open tasks match these filters.</p>}
 
       {done.length > 0 && (
         <>
