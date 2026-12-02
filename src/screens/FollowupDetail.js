@@ -35,12 +35,6 @@ export default function FollowupDetail() {
   const [editing, setEditing] = useState(null); // manual itemLetter being edited
   const [edit, setEdit] = useState({ name: '', channel: 'WhatsApp', supplierCode: '', dueDate: '', metal: '' });
   const [nick, setNick] = useState('');
-  const [taskText, setTaskText] = useState('');
-  const [taskDue, setTaskDue] = useState('');
-  const [taskItem, setTaskItem] = useState(''); // '' = first active item
-  const [taskAsg, setTaskAsg] = useState(''); // '' = assign to me
-  const [taskBusy, setTaskBusy] = useState(false);
-  const [showDoneTasks, setShowDoneTasks] = useState(false);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'orderFollowups', fid), (snap) => {
@@ -105,29 +99,11 @@ export default function FollowupDetail() {
     });
     return enriched.reverse(); // newest first
   }, [f, history]);
-  const openTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => !t.done), [f]);
-  const doneTasks = useMemo(() => ((f && f.tasks) || []).filter((t) => t.done), [f]);
   const staffUsers = useMemo(() => (users || []).filter((u) => u.role === 'admin' || u.role === 'team'), [users]);
   // Item letters with a pending deletion request (staff → admin approval).
   const pendingDelete = useMemo(() => new Set(
     delReqs.filter((r) => r.followupId === fid && r.status === 'pending').map((r) => r.itemLetter),
   ), [delReqs, fid]);
-
-  const onAddTask = async () => {
-    if (!taskText.trim()) return;
-    setTaskBusy(true);
-    const asg = taskAsg ? (users || []).find((u) => u.id === taskAsg) : null;
-    const letter = taskItem || f.firstActiveLetter || 'A';
-    try {
-      await addTask(fid, {
-        note: taskText, dueDate: taskDue || null, itemLetter: letter,
-        assigneeId: asg ? asg.id : (profile?.id || ''),
-        assigneeName: asg ? asg.name : (profile?.name || ''),
-      }, { ...profile, isAdmin });
-      setTaskText(''); setTaskDue(''); setTaskAsg(''); setTaskItem('');
-    } catch (e) { alert(`Could not add task: ${e.message || e}`); }
-    setTaskBusy(false);
-  };
 
   const onAssign = async (e) => {
     const u = assignable.find((x) => x.id === e.target.value);
@@ -259,53 +235,21 @@ export default function FollowupDetail() {
                   View AJKO order {it.appOrderNo || ''} →
                 </button>
               )}
+
+              {/* This item's own NOTE and TASKS — right under Take action */}
+              {!gone && (
+                <>
+                  <ItemNote fid={fid} item={it} note={f.notesByLetter[it.letter]} actor={profile} />
+                  <ItemTasks
+                    fid={fid} item={it}
+                    tasks={(f.tasks || []).filter((t) => (t.itemLetter || f.firstActiveLetter) === it.letter)}
+                    actor={{ ...profile, isAdmin }} users={users} staffUsers={staffUsers} profile={profile}
+                  />
+                </>
+              )}
             </div>
           );
         })}
-
-        {/* Tasks — distinct from action results and the diary note. Add here
-            (optional date), tick to complete (with confirm), done kept below. */}
-        <div className="section-title">Tasks {openTasks.length > 0 && <span className="faint" style={{ fontWeight: 600, fontSize: 13 }}>({openTasks.length} open)</span>}</div>
-
-        <div className="card card-tight fu-taskadd" style={{ marginBottom: 10 }}>
-          <input className="input" autoComplete="off" value={taskText} onChange={(e) => setTaskText(e.target.value)}
-            placeholder="New task — e.g. ask Papaji if saman reached shop"
-            onKeyDown={(e) => { if (e.key === 'Enter') onAddTask(); }} />
-          <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-            {(f.activeItems.length > 1) && (
-              <select className="select" value={taskItem} onChange={(e) => setTaskItem(e.target.value)} style={{ flex: '1 1 110px' }} title="Which item">
-                {f.activeItems.map((it) => <option key={it.letter} value={it.letter}>Item {it.letter}{it.name ? ` · ${it.name}` : ''}</option>)}
-              </select>
-            )}
-            <input className="input" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} style={{ flex: '1 1 110px' }} title="Optional due date" />
-            <select className="select" value={taskAsg} onChange={(e) => setTaskAsg(e.target.value)} style={{ flex: '1 1 110px' }} title="Assign to">
-              <option value="">Assign to me</option>
-              {staffUsers.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === profile?.id ? ' (me)' : ''}</option>)}
-            </select>
-            <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={taskBusy || !taskText.trim()} onClick={onAddTask}>
-              {taskBusy ? 'Adding…' : '+ Add task'}
-            </button>
-          </div>
-        </div>
-
-        {openTasks.length === 0 && doneTasks.length === 0 ? (
-          <p className="faint" style={{ fontSize: 13 }}>No tasks yet — add one above, or from an item’s “Take action”.</p>
-        ) : (
-          <>
-            {openTasks.map((t) => (
-              <TaskCard key={t.id} task={t} followupId={fid} actor={{ ...profile, isAdmin }} users={users} />
-            ))}
-
-            {doneTasks.length > 0 && (
-              <button className="fu-task-donehead" onClick={() => setShowDoneTasks((v) => !v)}>
-                {showDoneTasks ? '▾' : '▸'} Done ({doneTasks.length})
-              </button>
-            )}
-            {showDoneTasks && doneTasks.map((t) => (
-              <TaskCard key={t.id} task={t} followupId={fid} actor={{ ...profile, isAdmin }} users={users} />
-            ))}
-          </>
-        )}
 
         {/* History — vertical timeline (display only; reads existing fields).
             EVERY entry shows who + avatar, action chip, item, from→to (coloured),
@@ -369,12 +313,6 @@ export default function FollowupDetail() {
             })()}
           </div>
         )}
-
-        {/* Per-item notes — each item has its own note (sticky-note style). */}
-        <div className="section-title">Notes</div>
-        {(f.activeItems.length ? f.activeItems : f.items).map((it) => (
-          <ItemNote key={it.letter} fid={fid} item={it} note={f.notesByLetter[it.letter]} actor={profile} />
-        ))}
 
         {/* Nickname — kept visible, near the bottom */}
         <div className="section-title">Nickname</div>
@@ -441,7 +379,6 @@ function ItemNote({ fid, item, note, actor }) {
   const [val, setVal] = useState(stored);
   useEffect(() => { setVal(stored); }, [stored]);
   const [busy, setBusy] = useState(false);
-  const label = `${item.letter}${item.name ? ` · ${item.name}` : ''}`;
   const dirty = val.trim() !== stored.trim();
   const save = async () => {
     setBusy(true);
@@ -450,10 +387,10 @@ function ItemNote({ fid, item, note, actor }) {
     setBusy(false);
   };
   return (
-    <div className="card card-tight" style={{ marginBottom: 10 }}>
-      <div className="item-note-head">Item {label}</div>
+    <div className="item-sub">
+      <div className="item-sub-head">📝 Note</div>
       {note && note.text && <NoteBlockFull note={note} />}
-      <textarea className="textarea" value={val} onChange={(e) => setVal(e.target.value)} style={{ minHeight: 58 }}
+      <textarea className="textarea" value={val} onChange={(e) => setVal(e.target.value)} style={{ minHeight: 52 }}
         placeholder={`Note for item ${item.letter}…`} />
       {dirty && (
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -461,6 +398,54 @@ function ItemNote({ fid, item, note, actor }) {
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save note'}</button>
         </div>
       )}
+    </div>
+  );
+}
+
+// This item's TASKS — add-form (fixed to this item) + its open/done tasks.
+function ItemTasks({ fid, item, tasks, actor, users, staffUsers, profile }) {
+  const [text, setText] = useState('');
+  const [due, setDue] = useState('');
+  const [asg, setAsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const open = tasks.filter((t) => !t.done);
+  const done = tasks.filter((t) => t.done);
+  const add = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    const a = asg ? (users || []).find((u) => u.id === asg) : null;
+    try {
+      await addTask(fid, {
+        note: text, dueDate: due || null, itemLetter: item.letter,
+        assigneeId: a ? a.id : (profile?.id || ''), assigneeName: a ? a.name : (profile?.name || ''),
+      }, actor);
+      setText(''); setDue(''); setAsg('');
+    } catch (e) { alert(`Could not add task: ${e.message || e}`); }
+    setBusy(false);
+  };
+  return (
+    <div className="item-sub">
+      <div className="item-sub-head">✅ Tasks{open.length > 0 ? ` · ${open.length} open` : ''}</div>
+      <div className="fu-taskadd" style={{ marginBottom: 8, borderRadius: 10, padding: 10 }}>
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)}
+          placeholder={`Task for item ${item.letter}…`} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} style={{ flex: '1 1 110px' }} />
+          <select className="select" value={asg} onChange={(e) => setAsg(e.target.value)} style={{ flex: '1 1 110px' }}>
+            <option value="">Assign to me</option>
+            {staffUsers.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === profile?.id ? ' (me)' : ''}</option>)}
+          </select>
+          <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={busy || !text.trim()} onClick={add}>{busy ? 'Adding…' : '+ Add'}</button>
+        </div>
+      </div>
+      {open.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} users={users} />)}
+      {done.length > 0 && (
+        <button className="fu-task-donehead" onClick={() => setShowDone((v) => !v)}>
+          {showDone ? '▾' : '▸'} Done ({done.length})
+        </button>
+      )}
+      {showDone && done.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} users={users} />)}
     </div>
   );
 }
