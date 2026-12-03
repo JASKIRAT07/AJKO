@@ -405,9 +405,9 @@ export default function Followups() {
           <div className="day-seg-row">
             {[
               ['all', 'All', segmentCounts.all],
-              ['overdue', '⚠️ Overdue', segmentCounts.overdue],
+              ['overdue', '⚠️ Overdue ≤2d', segmentCounts.overdue],
               ['due_today', '📅 Due today', segmentCounts.due_today],
-              ['due_soon', '🔜 Due soon', segmentCounts.due_soon],
+              ['due_soon', '🔜 Due in 2d', segmentCounts.due_soon],
               ['urgent', '⭐ Urgent', segmentCounts.urgent],
             ].map(([key, label, n]) => (
               <button
