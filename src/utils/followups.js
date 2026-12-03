@@ -173,10 +173,6 @@ export function decorateFollowup(f) {
   // status stays 'open' for it — hence the explicit stage check.)
   const closed = activeItems.length > 0
     && activeItems.every((it) => FU_TERMINAL.includes(it.stage) || it.stage === 'customer_cancelled');
-  // "Put aside" — an ADMIN-set parked flag (order-level). Parked orders drop out
-  // of active/overdue/Today views; their items keep their real stage so bringing
-  // them back is lossless.
-  const putAside = !!f.putAside;
   // Most-recent history entry (for the card's "last action" summary).
   const lastEntry = (f.history || []).reduce(
     (best, h) => (!best || (h.timestamp || 0) > (best.timestamp || 0) ? h : best), null,
@@ -209,7 +205,6 @@ export function decorateFollowup(f) {
     removed,
     status,
     closed,
-    putAside,
     note: f.note || '',
     firstActiveLetter,
     notesByLetter,
@@ -237,7 +232,7 @@ export function decorateFollowup(f) {
 // Completed/cancelled/removed orders never qualify. Returns { reason, tone } for
 // the pill tag.
 export function todayReason(f, now = new Date()) {
-  if (!f || f.closed || f.removed || f.putAside) return null;
+  if (!f || f.closed || f.removed) return null;
   const urgent = !!f.urgent;
   let dueKind = null;
   let dueDays = null;
@@ -1024,21 +1019,6 @@ export async function setFollowupUrgent(followupId, urgent, actor, reason) {
   });
 }
 
-// "Put aside" — an ADMIN-ONLY parked flag (targeted field update + logged). The
-// order drops out of active/overdue/Today views but keeps every item's real
-// stage, so bringing it back is lossless. One tap, no required fields.
-export async function setFollowupPutAside(followupId, putAside, actor) {
-  if (!isAdminActor(actor)) throw new Error('Only an admin can change Put aside.');
-  await updateDoc(doc(db, 'orderFollowups', followupId), {
-    putAside: !!putAside,
-    updatedAt: serverTimestamp(),
-    history: arrayUnion({
-      by: actor?.code || actor?.name || 'system', byName: actor?.name || '', byId: actor?.id || '',
-      action: putAside ? 'Put aside' : 'Brought back', result: '',
-      stageChange: null, itemLetter: null, source: 'edit', timestamp: Date.now(),
-    }),
-  });
-}
 
 // Per-order free-text "diary" note (one per order, editable). Targeted field
 // update + logged. Separate from action history.

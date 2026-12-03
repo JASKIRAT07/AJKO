@@ -13,7 +13,6 @@ export const STAGE_COLORS = {
   pk_order: '#06C4E0', // ferozi (reserved)
   on_hold: '#854D0E', // coffee brown
   customer_cancelled: '#B1382F', // reserved
-  put_aside: '#64748B', // muted slate blue-grey — parked/hold (admin), distinct
   not_opened: '#D9D9D9', // grid: unopened / no colour
 };
 

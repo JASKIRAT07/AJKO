@@ -8,7 +8,7 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   addTask, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest, fuStage, FU_STAGES, setItemNote, setFollowupPutAside,
+  createDeleteRequest, fuStage, FU_STAGES, setItemNote,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -343,13 +343,6 @@ export default function FollowupDetail() {
           </button>
           {f.urgent && (
             <div className="fu-urgent-by" style={{ marginTop: 6 }}>⭐ marked urgent by {f.urgentBy || '—'}{f.urgentNote ? `: ${f.urgentNote}` : ''}</div>
-          )}
-          {/* Admin-only Put aside (parks the order out of active/overdue/Today) */}
-          {isAdmin && (
-            <button type="button" className="fu-urgent-toggle" style={{ marginTop: 10, borderColor: '#64748b', color: f.putAside ? '#fff' : '#64748b', background: f.putAside ? '#64748b' : undefined }}
-              onClick={() => setFollowupPutAside(fid, !f.putAside, { ...profile, isAdmin }).catch((e) => alert(`Could not update: ${e.message || e}`))}>
-              🅿️ {f.putAside ? 'Put aside — tap to bring back' : 'Put aside (park for later)'}
-            </button>
           )}
         </div>
 

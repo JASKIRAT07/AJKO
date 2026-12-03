@@ -4,9 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  setFollowupUrgent, setFollowupPutAside, istDayIndex,
+  setFollowupUrgent, istDayIndex,
 } from '../utils/followups';
-import { stageGlowStyle, STAGE_COLORS } from '../utils/stageColors';
+import { stageGlowStyle } from '../utils/stageColors';
 import {
   avatarColor, avatarInitial, relDateTime, eventIcon, eventLabel,
 } from '../utils/historyFormat';
@@ -14,8 +14,6 @@ import { useAuth } from '../context/AuthContext';
 import { MetalBadge } from './Badges';
 import ThumbImage from './ThumbImage';
 import { NoteChip } from './NoteBlock';
-
-const PUT_ASIDE = { label: 'Put aside', color: STAGE_COLORS.put_aside };
 
 // Small stage pill — used on sub-items and the detail view.
 export function FuChip({ stageKey, small }) {
@@ -200,9 +198,7 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
   const { profile, isAdmin } = useAuth();
   const items = followup.activeItems || followup.items || [];
   const multi = items.length > 1;
-  // Put-aside orders show the slate "Put aside" colour/label in place of stage.
-  const parked = !!followup.putAside;
-  const stage = parked ? PUT_ASIDE : fuStage(followup.repStage);
+  const stage = fuStage(followup.repStage);
   const stageColor = stage.color;
   const checked = followup.checkedToday;
   const lastEntry = followup.lastEntry;
@@ -210,16 +206,6 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
   const [showAction, setShowAction] = useState(false);
   const [showUrgent, setShowUrgent] = useState(false);
   const [busyUrg, setBusyUrg] = useState(false);
-  const [busyAside, setBusyAside] = useState(false);
-
-  const togglePutAside = async (e) => {
-    e.stopPropagation();
-    if (busyAside) return;
-    setBusyAside(true);
-    try { await setFollowupPutAside(followup.id, !parked, { ...profile, isAdmin }); }
-    catch (err) { alert(`Could not update: ${err.message || err}`); }
-    setBusyAside(false);
-  };
 
   // Marking urgent is open to any member (opens a reason popup). Un-marking is
   // ADMIN-only; a non-admin tap just shows who marked it.
@@ -256,7 +242,7 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
   // AO/SP (AJKO app details) shown below the stage strip, item-wise.
   const singleAoSp = itemLines[0] ? itemLines[0].text : '—';
   const singleMetal = items[0] ? items[0].metal : '';
-  const di = dueInfo(followup.dueMs, followup.closed || parked);
+  const di = dueInfo(followup.dueMs, followup.closed);
   const openTasks = followup.openTasks || [];
 
   const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`);
@@ -348,31 +334,20 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
         </div>
       )}
 
-      {/* Sleek button row: small P (admin) · Urgent · Take action (orange) · Open */}
+      {/* Sleek button row: Urgent · Take action (orange) · Open */}
       <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
-        {/* Put aside is available on a CLOSED (fulfilled / Ready NPD / cancelled)
-            order too — parking it works the same way and is reversible from the
-            Put aside filter. Still admin-only. */}
-        {isAdmin && (
-          <button type="button" className={`fu2-btn fu2-aside ${parked ? 'on' : ''}`} disabled={busyAside}
-            title={parked ? 'Bring back from Put aside' : 'Put aside (park for later)'} onClick={togglePutAside}>
-            {parked ? '↩︎' : 'P'}
-          </button>
-        )}
-        {!followup.closed && !parked && (
+        {!followup.closed && (
           <button type="button" className={`fu2-btn fu2-btn--urgent ${followup.urgent ? 'on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={onUrgentClick}>
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
           </button>
         )}
         {/* Take action stays available on a CLOSED (fulfilled / Ready NPD /
             cancelled) order — it is the only way to move a stage BACK from the
-            list. Urgent / Put aside above remain hidden when closed. */}
-        {!parked && (
-          <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}
-            title={multi ? 'Opens the order to pick an item' : 'Take action on this item'}>
-            {multi ? '📞 Take action →' : '📞 Take action'}
-          </button>
-        )}
+            list. Urgent above remains hidden when closed. */}
+        <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}
+          title={multi ? 'Opens the order to pick an item' : 'Take action on this item'}>
+          {multi ? '📞 Take action →' : '📞 Take action'}
+        </button>
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>
 

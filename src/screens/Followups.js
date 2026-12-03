@@ -117,16 +117,15 @@ export default function Followups() {
   const [showBulk, setShowBulk] = useState(false);
   // Today work-mode toggle (work on today's call list). Doesn't auto-lock filters.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
-  const [putAsideOnly, setPutAsideOnly] = useState(!!s0.putAsideOnly); // show parked
   const [hasNote, setHasNote] = useState(!!s0.hasNote); // only orders with a diary note
 
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, putAsideOnly, hasNote,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, hasNote,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, putAsideOnly, hasNote]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, hasNote]);
 
   // Vendor filter list = ONLY official certified vendors (channel codes from
   // Members — the same source the Home channel search uses), limited to those
@@ -236,10 +235,6 @@ export default function Followups() {
 
   const list = useMemo(() => {
     let out = activeFollowups;
-    // Put aside (parked) orders drop OUT of every active view by default; the
-    // "Put aside" filter is the only way to see them (to pull them back).
-    if (putAsideOnly) out = out.filter((f) => f.putAside);
-    else out = out.filter((f) => !f.putAside);
     // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
     // orders outside today). No filter is auto-selected when Today turns on.
     if (todayMode) out = out.filter((f) => todayReasons.has(f.id));
@@ -280,7 +275,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons, putAsideOnly, hasNote]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons, hasNote]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -395,15 +390,12 @@ export default function Followups() {
                 </div>
               </div>
 
-              {/* Due-date sort + Put aside + Has notes + Urgency — one tidy line */}
+              {/* Due-date sort + Has notes + Urgency — one tidy line */}
               <div className="fu-filter-inline">
                 <div className="fu-seg fu-seg-sort">
                   <button type="button" className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Latest</button>
                   <button type="button" className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Due date</button>
                 </div>
-                <button type="button" className="fu-tog" aria-pressed={putAsideOnly}
-                  style={putAsideOnly ? { background: '#64748b', borderColor: '#64748b', color: '#fff' } : {}}
-                  onClick={() => setPutAsideOnly((v) => !v)}>🅿️ Put aside</button>
                 <button type="button" className="fu-tog" aria-pressed={hasNote}
                   style={hasNote ? { background: '#4f46e5', borderColor: '#4f46e5', color: '#fff' } : {}}
                   onClick={() => setHasNote((v) => !v)}>📝 Notes</button>
@@ -808,7 +800,7 @@ function BulkStageModal({ followups, actor, onClose }) {
             </p>
             <div style={{ maxHeight: '44vh', overflowY: 'auto', margin: '8px 0' }}>
               {parsed.matched.map((f) => {
-                const cur = fuStage(f.putAside ? 'put_aside' : f.repStage);
+                const cur = fuStage(f.repStage);
                 const same = (f.activeItems || []).every((it) => it.stage === targetStage);
                 return (
                   <div key={f.id} className="card card-tight" style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8, opacity: same ? 0.5 : 1 }}>
