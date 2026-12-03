@@ -18,6 +18,7 @@ import FollowupCard, { FuChip } from '../components/FollowupCard';
 import TaskCard from '../components/TaskCard';
 import { NoteBlockFull } from '../components/NoteBlock';
 import BottomNav from '../components/BottomNav';
+import CriticalReport from '../components/CriticalReport';
 import CallScreen from '../components/CallScreen';
 import { usePhoneBridge } from '../hooks/usePhoneBridge';
 import { IcSearch, IcPlus, IcPhoneOutgoing } from '../components/Icons';
@@ -115,6 +116,7 @@ export default function Followups() {
   const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   // Daily-check work-mode toggle (work the day's critical + urgent list). Doesn't
   // auto-lock filters. `daySegment` drills into one segment within that list.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
@@ -358,6 +360,9 @@ export default function Followups() {
               ⇅ Bulk
             </button>
           )}
+          <button type="button" className="btn btn-ghost fu-action-btn" onClick={() => setShowReport(true)} title="Printable critical + urgent report">
+            🖨️ Report
+          </button>
         </div>
 
         {/* Stage-count boxes — every possible stage, at a glance */}
@@ -543,6 +548,7 @@ export default function Followups() {
           deleted/tombstoned number counts as "already handled", never to-open. */}
       {showRange && <RangePopup allDocs={rawFollowups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} log={(configDoc && configDoc.lastJewelCamLog) || []} onClose={() => setShowRange(false)} />}
       {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
+      {showReport && <CriticalReport followups={activeFollowups} images={imagesByOrderId} onClose={() => setShowReport(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
     </div>
