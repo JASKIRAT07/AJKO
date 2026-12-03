@@ -73,14 +73,6 @@ export default function CriticalReport({ followups = [], images = {}, onClose })
   const fileName = `critical-orders-${now.toLocaleDateString('en-CA')}.pdf`;
   const stamp = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const canShareFiles = () => {
-    if (!navigator.share || !pdf) return false;
-    try {
-      const f = new File([pdf], fileName, { type: 'application/pdf' });
-      return !navigator.canShare || navigator.canShare({ files: [f] });
-    } catch (e) { return false; }
-  };
-
   // Share must stay synchronous after the tap (iOS) — the blob is already built.
   const share = () => {
     if (!pdf) return;
@@ -108,7 +100,7 @@ export default function CriticalReport({ followups = [], images = {}, onClose })
   };
 
   const ready = !!pdf;
-  const shareFiles = canShareFiles();
+  const canShare = typeof navigator !== 'undefined' && !!navigator.share;
 
   return (
     <div className="report-overlay">
@@ -117,9 +109,10 @@ export default function CriticalReport({ followups = [], images = {}, onClose })
         <span className="report-bar-title">Critical report · {total} order{total === 1 ? '' : 's'}</span>
         <div className="report-actions">
           {!ready && !err && <span className="report-prog"><span className="report-prog-fill" style={{ width: `${pct}%` }} /><span className="report-prog-txt">Preparing PDF… {pct}%</span></span>}
-          {ready && shareFiles && <button type="button" className="btn btn-primary" onClick={share}>📤 Share PDF</button>}
+          {/* Phone: Share → WhatsApp/email/printer. Everywhere: Open + Save. */}
+          {ready && canShare && <button type="button" className="btn btn-primary" onClick={share}>📤 Share PDF</button>}
+          {ready && <button type="button" className={`btn ${canShare ? 'btn-ghost' : 'btn-primary'}`} onClick={openPdf}>📄 Open PDF</button>}
           {ready && <button type="button" className="btn btn-ghost" onClick={download}>⬇︎ Save</button>}
-          {ready && !shareFiles && <button type="button" className="btn btn-primary" onClick={openPdf}>📄 Open PDF</button>}
           {err && <button type="button" className="btn btn-primary" onClick={() => window.print()}>🖨️ Print</button>}
         </div>
       </div>

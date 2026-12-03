@@ -158,6 +158,23 @@ function checkedTodayFor(f, activeItems) {
   return items.every((it) => actionedLetters.has(it.letter));
 }
 
+// "Handled today" (Part A — the foolproof daily-list rule). Dated today, ONE of:
+//  (a) the stage ADVANCED FORWARD (a later stage in FU_STAGE_KEYS), OR
+//  (b) a task was CREATED, COMPLETED, or UPDATED today.
+// A bare check/call, a backward move alone, or an untouched OLD task do NOT count.
+function handledTodayFor(f) {
+  const forward = (f.history || []).some((h) => {
+    if (!isToday(h.timestamp)) return false;
+    const fi = FU_STAGE_KEYS.indexOf(h.fromStage);
+    const ti = FU_STAGE_KEYS.indexOf(h.toStage);
+    return fi >= 0 && ti >= 0 && ti > fi; // moved later in the pipeline
+  });
+  if (forward) return true;
+  return (f.tasks || []).some((t) => isToday(t.createdAt)
+    || (t.done && isToday(t.doneAt))
+    || (t.taskHistory || []).some((e) => isToday(e.at)));
+}
+
 // Decorate a raw followup doc for display. New fields (tasks/nickname/urgent)
 // are read defensively so existing docs that predate them still render.
 export function decorateFollowup(f) {
@@ -198,6 +215,18 @@ export function decorateFollowup(f) {
     const letter = t.itemLetter || firstActiveLetter;
     return { ...t, itemLetter: letter, itemName: itemNameByLetter[letter] || '' };
   });
+  const repStage = repStageOf(activeItems);
+  const openTasks = tasksDecorated.filter((t) => !t.done);
+  // Part A rollups (daily-list "foolproof" logic):
+  const parked = repStage === 'on_hold' || repStage === 'pk_order'; // on hold / PK
+  const handledToday = handledTodayFor(f);
+  const todayIdx = istDayIndex(Date.now());
+  // Every open next-step scheduled for a FUTURE day → genuinely scheduled, rest it.
+  const allTasksFuture = openTasks.length > 0
+    && openTasks.every((t) => typeof t.dueDate === 'number' && istDayIndex(t.dueDate) > todayIdx);
+  const atRest = parked || allTasksFuture; // drops OFF the daily list while true
+  // At risk of slipping = no forward move / task action today AND no active task.
+  const atRisk = !handledToday && openTasks.length === 0 && !parked;
   return {
     ...f,
     items,
@@ -209,7 +238,11 @@ export function decorateFollowup(f) {
     firstActiveLetter,
     notesByLetter,
     lastEntry,
-    repStage: repStageOf(activeItems),
+    repStage,
+    parked,
+    handledToday,
+    atRest,
+    atRisk,
     dueMs: earliestDue(activeItems),
     // "Checked today" = a real TAKE ACTION was logged today (via the button),
     // derived from the PERSISTED history so it survives restarts. An action that
@@ -219,8 +252,8 @@ export function decorateFollowup(f) {
     // Multi-item: every active item must have been actioned today (rule 5).
     checkedToday: checkedTodayFor(f, activeItems),
     tasks: tasksDecorated,
-    openTasks: tasksDecorated.filter((t) => !t.done),
-    attention: status !== 'complete' && !removed && tasksDecorated.some((t) => !t.done && taskDueSoon(t.dueDate)),
+    openTasks,
+    attention: status !== 'complete' && !removed && openTasks.some((t) => taskDueSoon(t.dueDate)),
     nickname: f.nickname || '',
     urgent: !!f.urgent,
   };

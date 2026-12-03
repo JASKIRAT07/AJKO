@@ -193,7 +193,7 @@ function dueInfo(dueMs, closed) {
   return { date: formatDate(dueMs), sub, color };
 }
 
-function FollowupCard({ followup, todayReason: reason, images = {} }) {
+function FollowupCard({ followup, todayReason: reason, dailyFlag = null, images = {} }) {
   const nav = useNavigate();
   const { profile, isAdmin } = useAuth();
   const items = followup.activeItems || followup.items || [];
@@ -262,6 +262,9 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
             <div className="fu-urgent-by">⭐ marked urgent by {followup.urgentBy || '—'}{followup.urgentNote ? `: ${followup.urgentNote}` : ''}</div>
           )}
           {reason && <span className={`today-pill today-pill--${reason.tone}`}>{reason.reason}</span>}
+          {dailyFlag === 'risk' && <span className="daily-flag daily-flag--risk">⚠ Needs action</span>}
+          {dailyFlag === 'done' && <span className="daily-flag daily-flag--done">✓ Handled today</span>}
+          {dailyFlag === 'open' && <span className="daily-flag daily-flag--open">• Open · has a plan</span>}
         </div>
         <div className="fu2-head-r">
           {followup.status === 'complete'

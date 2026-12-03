@@ -176,6 +176,9 @@ export default function Followups() {
     const reasons = new Map();
     const segsById = new Map();
     activeFollowups.forEach((f) => {
+      // On hold / PK and genuinely-scheduled (future-dated task) orders rest OFF
+      // the list (Part A), even if their due date sits in the critical window.
+      if (f.atRest) return;
       const segs = criticalSegments(f, now);
       if (!segs.length) return;
       segsById.set(f.id, segs);
@@ -184,15 +187,18 @@ export default function Followups() {
     return { reasons, segsById };
   }, [activeFollowups]);
   const todayReasons = dailyData.reasons;
-  // Progress bar: the daily list's total + how many had an action logged today.
+  // DAILY CHECK bar: X of Y HANDLED today (Part A) — a forward stage move OR a
+  // task created/completed/updated today. Bare checks / untouched old tasks don't
+  // count. `atRisk` = on the list with no progress and no active task (slipping).
   const todayStats = useMemo(() => {
-    let total = 0; let done = 0;
+    let total = 0; let done = 0; let atRisk = 0;
     activeFollowups.forEach((f) => {
       if (!todayReasons.has(f.id)) return;
       total += 1;
-      if (f.checkedToday) done += 1;
+      if (f.handledToday) done += 1;
+      else if (f.atRisk) atRisk += 1;
     });
-    return { total, done };
+    return { total, done, atRisk };
   }, [activeFollowups, todayReasons]);
   // Per-segment counts for the drill-in chips (an order can count in several).
   const segmentCounts = useMemo(() => {
@@ -253,6 +259,13 @@ export default function Followups() {
     return { open, done };
   }, [activeFollowups]);
 
+  // TASK COMPLETION bar: X of Y tasks done — Y = all tasks (open + done), X = done.
+  // Shows how many next-steps are actually getting finished across the board.
+  const taskStats = useMemo(() => {
+    const total = taskList.open.length + taskList.done.length;
+    return { total, done: taskList.done.length };
+  }, [taskList]);
+
   const list = useMemo(() => {
     let out = activeFollowups;
     // Daily check sets the POOL; every other filter narrows WITHIN it (never
@@ -300,7 +313,15 @@ export default function Followups() {
       const bd = b.dueMs == null ? Infinity : b.dueMs;
       return ad - bd || byNumberDesc(a, b);
     };
-    const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
+    const base = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
+    // In daily mode, float the at-risk (slipping) orders to the top and sink the
+    // already-handled ones, so attention lands where it's needed first.
+    const cmp = todayMode
+      ? (a, b) => {
+        const rank = (f) => (f.atRisk ? 0 : (f.handledToday ? 2 : 1));
+        return rank(a) - rank(b) || base(a, b);
+      }
+      : base;
     return out.slice().sort(cmp);
   }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dailyData, todayReasons, hasNote]);
 
@@ -379,12 +400,12 @@ export default function Followups() {
           })}
         </div>
 
-        {/* Daily check: critical + urgent progress bar (~60%) + on/off toggle (~40%) */}
+        {/* Daily check: HANDLED-today progress bar (~60%) + on/off toggle (~40%) */}
         <div className="today-row">
           <div className="fu-progress-wrap today-bar">
             <div className="fu-progress-head">
               <span className="today-bar-label">🎯 Daily check</span>
-              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total} done today</span>
+              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total} handled today</span>
             </div>
             <div className="fu-progress today-prog">
               <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
@@ -398,6 +419,17 @@ export default function Followups() {
           >
             {todayMode ? '✓ Daily on' : `🎯 Daily${todayStats.total ? ` · ${todayStats.total}` : ''}`}
           </button>
+        </div>
+
+        {/* Task completion: how many next-steps are actually getting finished. */}
+        <div className="fu-progress-wrap task-bar">
+          <div className="fu-progress-head">
+            <span className="task-bar-label">✅ Tasks done</span>
+            <span className="task-bar-count"><b>{taskStats.done}</b> of {taskStats.total} tasks{todayStats.atRisk > 0 ? <span className="risk-pill">⚠ {todayStats.atRisk} at risk</span> : null}</span>
+          </div>
+          <div className="fu-progress task-prog">
+            <div className="fu-progress-fill task-fill" style={{ width: `${taskStats.total ? (taskStats.done / taskStats.total) * 100 : 0}%` }} />
+          </div>
         </div>
 
         {/* Drill-in segments — only inside the daily list. Tap one to narrow. */}
@@ -535,7 +567,7 @@ export default function Followups() {
                 </div>
               ) : (
                 list.map((f) => (
-                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} images={imagesByOrderId} />
+                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} dailyFlag={todayMode && todayReasons.has(f.id) ? (f.atRisk ? 'risk' : (f.handledToday ? 'done' : 'open')) : null} images={imagesByOrderId} />
                 ))
               );
             })()}
