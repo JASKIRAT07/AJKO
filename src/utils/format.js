@@ -59,8 +59,16 @@ export const STAGE_TRANSITIONS = {
     { to: 'order_fulfilled', label: 'Mark fulfilled', kind: 'primary', roles: ['team', 'admin'] },
     { to: 'handedover', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
   ],
+  // A fulfilled order can be reopened to ANY earlier stage (team/admin only —
+  // never a vendor). Every move is recorded in stageHistory with direction
+  // 'back', and leaving 'order_fulfilled' also takes the order out of the
+  // 7-day auto-delete sweep, which only ever targets fulfilled orders.
   order_fulfilled: [
     { to: 'ready_npd', label: 'Move back', kind: 'ghost', roles: ['team', 'admin'] },
+    { to: 'handedover', label: 'Back to Shop ready', kind: 'ghost', roles: ['team', 'admin'] },
+    { to: 'ready', label: 'Back to Vendor ready', kind: 'ghost', roles: ['team', 'admin'] },
+    { to: 'inprogress', label: 'Back to Vendor processed', kind: 'ghost', roles: ['team', 'admin'] },
+    { to: 'new', label: 'Back to Team processed', kind: 'ghost', roles: ['team', 'admin'] },
   ],
 };
 

@@ -350,7 +350,10 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
 
       {/* Sleek button row: small P (admin) · Urgent · Take action (orange) · Open */}
       <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
-        {isAdmin && !followup.closed && (
+        {/* Put aside is available on a CLOSED (fulfilled / Ready NPD / cancelled)
+            order too — parking it works the same way and is reversible from the
+            Put aside filter. Still admin-only. */}
+        {isAdmin && (
           <button type="button" className={`fu2-btn fu2-aside ${parked ? 'on' : ''}`} disabled={busyAside}
             title={parked ? 'Bring back from Put aside' : 'Put aside (park for later)'} onClick={togglePutAside}>
             {parked ? '↩︎' : 'P'}
@@ -361,7 +364,10 @@ function FollowupCard({ followup, todayReason: reason, images = {} }) {
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
           </button>
         )}
-        {!followup.closed && !parked && (
+        {/* Take action stays available on a CLOSED (fulfilled / Ready NPD /
+            cancelled) order — it is the only way to move a stage BACK from the
+            list. Urgent / Put aside above remain hidden when closed. */}
+        {!parked && (
           <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}
             title={multi ? 'Opens the order to pick an item' : 'Take action on this item'}>
             {multi ? '📞 Take action →' : '📞 Take action'}

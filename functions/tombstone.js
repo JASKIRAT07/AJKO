@@ -41,7 +41,7 @@ const STORAGE_BUCKET = 'ajko-48799.firebasestorage.app';
 // ============================ SAFETY GATES ================================
 // MASTER ARM SWITCH for the daily SCHEDULE. false → schedule DRY-RUNS only
 // (logs, deletes nothing). true → the daily run deletes qualifying orders.
-const ARMED = true;
+const ARMED = false;
 // Max orders deleted per run (reliability + bounded blast radius). A larger
 // backlog clears over subsequent daily runs.
 const MAX_PER_RUN = 50;
@@ -156,9 +156,23 @@ async function scan(db, now, ignoreAge = false) {
     .filter((it) => it.source === 'ajko' && it.orderId).map((it) => it.orderId));
   const orderMap = await loadOrders(db, allOrderIds);
 
-  // Pass 2 — GATE 2: provable fulfilled date, 7+ full days ago.
+  // GATE 1b — the linked AJKO order must STILL be at 'order_fulfilled' RIGHT
+  // NOW. Gate 1 reads the tracker item's stage and gate 2 reads a historical
+  // stageHistory entry, so an order REOPENED on the AJKO side (fulfilled →
+  // Ready NPD / Vendor ready) before the tracker sync caught up would otherwise
+  // still qualify and be hard-deleted. A reopened order leaves the sweep here.
+  const stillFulfilled = (c) => c.items.every((it) => {
+    if (!(it.source === 'ajko' && it.orderId)) return true; // manual item — items are the only truth
+    const od = orderMap.get(it.orderId);
+    if (!od) return true; // order record already gone — nothing to contradict
+    return od.stage === FULFILLED_STAGE;
+  });
+
+  // Pass 2 — GATE 1b (still fulfilled) + GATE 2: provable date, 7+ days ago.
   const victims = [];
+  let ffReopened = 0;
   candidates.forEach((c) => {
+    if (!stillFulfilled(c)) { ffReopened += 1; return; }
     const fulfilledAt = fulfilledAtFor(c.f, c.items, orderMap);
     if (fulfilledAt == null) { ffUndatable += 1; return; }
     ffDated += 1;
@@ -181,7 +195,7 @@ async function scan(db, now, ignoreAge = false) {
 
   const diag = {
     cards, tombstones, emptyCards, fullyFulfilled,
-    ffDated, ffReady7plus: victims.length, ffYoung, ffUndatable,
+    ffDated, ffReady7plus: victims.length, ffYoung, ffUndatable, ffReopened,
     oldestFulfilledDays: Math.floor(oldestDays), stageMix,
   };
   return { victims, diag };
