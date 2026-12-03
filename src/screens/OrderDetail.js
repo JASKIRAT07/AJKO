@@ -16,6 +16,7 @@ import StagePipeline from '../components/StagePipeline';
 import MediaStrip from '../components/MediaStrip';
 import Loader from '../components/Loader';
 import { IcBack, IcWhatsApp, IcChevron } from '../components/Icons';
+import { fuStage } from '../utils/followups';
 
 export default function OrderDetail() {
   const { id } = useParams();
@@ -47,12 +48,19 @@ export default function OrderDetail() {
   const vendorMembers = users.filter((u) => u.role === 'vendor' && u.channelId === order.channelId);
   const creator = users.find((u) => u.id === order.createdBy);
   const canAct = isAdmin || isTeam || (isVendor && order.channelId === profile?.channelId);
-  const transitions = canAct ? allowedTransitions(order.stage, profile?.role) : [];
+  // Tracker-only status mirrored from the follow-up (On hold / PK / Cancelled).
+  const ts = order.trackerStatus || null;
+  const tsInfo = ts ? fuStage(ts) : null;
+  // A vendor is "frozen" by a hold/cancel: they see only that status, nothing
+  // more — no pipeline, no action buttons. PK is hidden from them entirely.
+  const vendorFrozen = isVendor && (ts === 'on_hold' || ts === 'customer_cancelled');
+  const transitions = (canAct && !vendorFrozen) ? allowedTransitions(order.stage, profile?.role) : [];
   // Vendor VIEW freeze at Shop ready — displayed stage/pipeline/audit only. The
   // real order.stage drives all transitions/actions above, unchanged.
   const viewStage = vendorVisibleStage(order.stage, isVendor);
   const auditHistory = isVendor
-    ? (order.stageHistory || []).filter((h) => !vendorBeyondCap(h.stage))
+    // Vendors never see past Shop ready, nor any PK-order status line.
+    ? (order.stageHistory || []).filter((h) => !vendorBeyondCap(h.stage) && h.trackerStatus !== 'pk_order')
     : (order.stageHistory || []);
   const canShare = isAdmin || isVendor; // not team members
   const removeOrder = async () => {
@@ -109,14 +117,21 @@ export default function OrderDetail() {
             <h2 style={{ margin: 0, fontSize: 20 }}>{order.itemName}</h2>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <StageBadge stage={viewStage} />
+            {vendorFrozen
+              ? <span className="badge" style={{ background: `${tsInfo.color}1a`, color: tsInfo.color }}><span className="dot" style={{ background: tsInfo.color }} /> {tsInfo.label}</span>
+              : <StageBadge stage={viewStage} />}
+            {/* Admin/team keep the full stage AND see the tracker status alongside. */}
+            {!isVendor && tsInfo && (
+              <span className="badge" style={{ background: `${tsInfo.color}1a`, color: tsInfo.color }}><span className="dot" style={{ background: tsInfo.color }} /> {tsInfo.label}</span>
+            )}
             <MetalBadge metal={order.metal} />
             <UrgencyBadge urgency={urgency} />
             {order.edited && <EditedBadge />}
           </div>
         </div>
 
-        <div className="card stage-card" style={{ marginTop: 14 }}><StagePipeline stage={viewStage} /></div>
+        {/* A held/cancelled order shows the vendor nothing beyond the status. */}
+        {!vendorFrozen && <div className="card stage-card" style={{ marginTop: 14 }}><StagePipeline stage={viewStage} /></div>}
 
         {transitions.length > 0 && (
           <div className="detail-cta-row" style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
@@ -181,12 +196,15 @@ export default function OrderDetail() {
                   const toStage = vendorVisibleStage(h.stage, isVendor);
                   const fromStage = h.fromStage ? vendorVisibleStage(h.fromStage, isVendor) : null;
                   const showFrom = fromStage && fromStage !== toStage;
+                  const statusInfo = h.trackerStatus ? fuStage(h.trackerStatus) : null;
                   return (
                   <div key={i} style={{ display: 'flex', gap: 10, padding: '8px 0', borderBottom: i < arr.length - 1 ? '1px solid var(--line)' : 'none' }}>
-                    <span className="dot" style={{ background: stageInfo(toStage).color, marginTop: 6 }} />
+                    <span className="dot" style={{ background: (statusInfo || stageInfo(toStage)).color, marginTop: 6 }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>
-                        {h.direction === 'create'
+                        {h.direction === 'status'
+                          ? <>Marked <span style={{ color: statusInfo.color }}>{statusInfo.label}</span></>
+                          : h.direction === 'create'
                           ? <>Order created — <span style={{ color: stageInfo(toStage).color }}>{stageInfo(toStage).label}</span></>
                           : <>
                               {showFrom ? `${stageInfo(fromStage).label} ` : ''}→ <span style={{ color: stageInfo(toStage).color }}>{stageInfo(toStage).label}</span>

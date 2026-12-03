@@ -286,25 +286,62 @@ const FU_TO_AJKO = {
 // sync), recording a proper stageHistory entry just like the Orders screen
 // does. Best-effort; a failure never blocks the follow-up log.
 export async function pushStageToOrder(orderId, fuStageKey, actor) {
-  const toStage = FU_TO_AJKO[fuStageKey];
-  if (!orderId || !toStage) return;
+  if (!orderId) return;
   const oref = doc(db, 'orders', orderId);
   const snap = await getDoc(oref);
   if (!snap.exists()) return;
-  const fromStage = snap.data().stage;
-  if (fromStage === toStage) return; // already there — nothing to do
+  const data = snap.data();
+  const who = {
+    by: actor?.code || actor?.name || 'system',
+    byName: actor?.name || '',
+    byId: actor?.id || '',
+  };
+
+  // Tracker-only status (On hold / PK order / Customer cancelled). These are NOT
+  // on the linear pipeline, so we never move order.stage — the order keeps its
+  // real pipeline position so work resumes where it left off. Instead we mirror
+  // the status into a separate `trackerStatus` field that the vendor view reads
+  // (On hold / Customer cancelled shown; PK hidden). Admin/team keep full view.
+  if (FU_TRACKER_ONLY.includes(fuStageKey)) {
+    if (data.trackerStatus === fuStageKey) return; // already flagged
+    await updateDoc(oref, {
+      trackerStatus: fuStageKey,
+      stageHistory: arrayUnion({
+        stage: data.stage, // pipeline stage is unchanged
+        fromStage: data.stage,
+        direction: 'status',
+        trackerStatus: fuStageKey,
+        ...who,
+        at: Date.now(),
+        trackerLogged: true,
+      }),
+    });
+    return;
+  }
+
+  // Normal pipeline move. Lifting any prior tracker-only status (On hold / PK /
+  // Cancelled) clears the flag so the vendor view returns to the live stage.
+  const toStage = FU_TO_AJKO[fuStageKey];
+  if (!toStage) return;
+  const fromStage = data.stage;
+  const hadStatus = !!data.trackerStatus;
+  if (fromStage === toStage) {
+    if (hadStatus) await updateDoc(oref, { trackerStatus: deleteField() });
+    return; // already there — just drop any stale status
+  }
   const fi = STAGE_ORDER.indexOf(fromStage);
   const ti = STAGE_ORDER.indexOf(toStage);
   const direction = ti < fi ? 'back' : 'forward';
   await updateDoc(oref, {
     stage: toStage,
+    ...(hadStatus ? { trackerStatus: deleteField() } : {}),
     stageHistory: arrayUnion({
       stage: toStage,
       fromStage,
       direction,
-      by: actor?.code || actor?.name || 'system',
-      byName: actor?.name || '',
-      byId: actor?.id || '',
+      by: who.by,
+      byName: who.byName,
+      byId: who.byId,
       at: Date.now(),
       // This move is ALREADY recorded in the tracker's own history (a Take-action
       // logged it here). The AJKO→tracker reconcile skips logging a mirror entry

@@ -8,6 +8,7 @@ import { setStage } from '../utils/actions';
 import { shareOrder } from '../utils/share';
 import { getStreamPlayback, streamThumbUrl } from '../utils/stream';
 import { stageGlowStyle } from '../utils/stageColors';
+import { fuStage } from '../utils/followups';
 import { UrgencyBadge, EditedBadge, MetalBadge } from './Badges';
 import StagePipeline from './StagePipeline';
 import MediaStrip from './MediaStrip';
@@ -64,11 +65,15 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
   // A vendor never sees past Shop ready — freeze the DISPLAYED stage only; all
   // action logic below still uses the real order.stage.
   const viewStage = vendorVisibleStage(order.stage, isVendor);
-  const stageColor = stageInfo(viewStage).color;
+  // Tracker-only status mirrored from the follow-up (On hold / PK / Cancelled).
+  const ts = order.trackerStatus || null;
+  const tsInfo = ts ? fuStage(ts) : null;
+  const vendorFrozen = isVendor && (ts === 'on_hold' || ts === 'customer_cancelled');
+  const stageColor = (vendorFrozen ? tsInfo.color : stageInfo(viewStage).color);
   const ownChannel = order.channelId === profile?.channelId;
   const canAct = isAdmin || isTeam || (isVendor && ownChannel);
   const canShare = isVendor || isAdmin; // team members cannot share
-  const transitions = canAct ? allowedTransitions(order.stage, profile?.role) : [];
+  const transitions = (canAct && !vendorFrozen) ? allowedTransitions(order.stage, profile?.role) : [];
   const primary = transitions.find((t) => t.kind === 'primary');
   const danger = transitions.find((t) => t.kind === 'danger');
 
@@ -121,12 +126,15 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
       )}
 
       {/* Status */}
-      <div style={{ margin: '10px 0 8px' }} onClick={go}><StagePipeline stage={viewStage} compact /></div>
+      {!vendorFrozen && <div style={{ margin: '10px 0 8px' }} onClick={go}><StagePipeline stage={viewStage} compact /></div>}
       {(() => {
-        const s = stageInfo(viewStage);
+        // Vendor on a held/cancelled order sees only the status, nothing more.
+        // Admin/team see the live stage plus the status alongside it.
+        const s = vendorFrozen ? tsInfo : stageInfo(viewStage);
         return (
-          <div onClick={go} style={{ background: `${s.color}1a`, color: s.color, borderRadius: 10, padding: '9px 0', fontWeight: 800, fontSize: 13.5, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}>
+          <div onClick={go} style={{ background: `${s.color}1a`, color: s.color, borderRadius: 10, padding: '9px 0', fontWeight: 800, fontSize: 13.5, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer', marginTop: vendorFrozen ? 10 : 0 }}>
             <span className="dot" style={{ background: s.color }} /> {s.label}
+            {!isVendor && tsInfo && <span style={{ color: tsInfo.color, fontWeight: 800 }}>· {tsInfo.label}</span>}
           </div>
         );
       })()}
