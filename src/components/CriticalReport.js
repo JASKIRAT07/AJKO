@@ -1,25 +1,16 @@
-import { useMemo } from 'react';
-import { criticalSegments, fuStage } from '../utils/followups';
+import { useEffect, useMemo, useState } from 'react';
+import { fuStage } from '../utils/followups';
 import { formatDate } from '../utils/format';
+import { SECTIONS, groupCritical, buildCriticalPdf } from '../utils/criticalPdf';
 import ThumbImage from './ThumbImage';
 
-// Printable "Critical orders" report. Same source as the tracker's daily-check
-// list (criticalSegments): OPEN orders that are overdue ≤2 days / due today /
-// due in the next 2 days, OR urgent-flagged. Completed (fulfilled/cancelled)
-// orders are already excluded by criticalSegments. Each order is placed in ONE
-// section by priority so nothing is listed twice; urgency is still marked with
-// ⭐ wherever the order sits. Print via the browser (Save as PDF).
-const SECTIONS = [
-  { key: 'overdue', label: '⚠️ Overdue (≤2 days)' },
-  { key: 'due_today', label: '📅 Due today' },
-  { key: 'due_soon', label: '🔜 Due in next 2 days' },
-  { key: 'urgent', label: '⭐ Urgent' },
-];
-const PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
-
-function primarySegment(segs) {
-  return PRIORITY.find((p) => segs.includes(p)) || null;
-}
+// Nicer on-screen labels (the PDF uses ASCII-safe variants internally).
+const HTML_LABEL = {
+  overdue: '⚠️ Overdue (≤2 days)',
+  due_today: '📅 Due today',
+  due_soon: '🔜 Due in next 2 days',
+  urgent: '⭐ Urgent',
+};
 
 function ReportRow({ f, images }) {
   const items = f.activeItems || [];
@@ -54,30 +45,83 @@ function ReportRow({ f, images }) {
 }
 
 export default function CriticalReport({ followups = [], images = {}, onClose }) {
-  const grouped = useMemo(() => {
-    const now = new Date();
-    const g = { overdue: [], due_today: [], due_soon: [], urgent: [] };
-    followups.forEach((f) => {
-      const segs = criticalSegments(f, now);
-      const seg = primarySegment(segs);
-      if (seg) g[seg].push(f);
-    });
-    // Within a section, soonest due first, then by number.
-    const byDue = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
-    Object.values(g).forEach((arr) => arr.sort(byDue));
-    return g;
-  }, [followups]);
+  const grouped = useMemo(() => groupCritical(followups), [followups]);
+  const total = grouped.total;
 
-  const total = SECTIONS.reduce((n, s) => n + grouped[s.key].length, 0);
+  // Build the PDF as soon as the report opens, so Share fires instantly (and on
+  // iOS, synchronously inside the tap) and the user watches a progress bar — not
+  // a blank screen. The HTML preview below renders immediately meanwhile.
+  const [pct, setPct] = useState(0);
+  const [pdf, setPdf] = useState(null); // Blob
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setPct(0); setPdf(null); setErr('');
+    (async () => {
+      try {
+        const blob = await buildCriticalPdf(followups, images, (p) => { if (alive) setPct(p); });
+        if (alive) setPdf(blob);
+      } catch (e) {
+        if (alive) setErr('Could not build the PDF. You can still print from here.');
+      }
+    })();
+    return () => { alive = false; };
+  }, [followups, images]);
+
   const now = new Date();
+  const fileName = `critical-orders-${now.toLocaleDateString('en-CA')}.pdf`;
   const stamp = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  const canShareFiles = () => {
+    if (!navigator.share || !pdf) return false;
+    try {
+      const f = new File([pdf], fileName, { type: 'application/pdf' });
+      return !navigator.canShare || navigator.canShare({ files: [f] });
+    } catch (e) { return false; }
+  };
+
+  // Share must stay synchronous after the tap (iOS) — the blob is already built.
+  const share = () => {
+    if (!pdf) return;
+    const file = new File([pdf], fileName, { type: 'application/pdf' });
+    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      navigator.share({ files: [file], title: 'Critical Orders', text: `Critical orders report · ${stamp} IST` })
+        .catch((e) => { if (e && e.name !== 'AbortError') download(); });
+    } else {
+      // Desktop / no file-share: open the PDF so they can save or print it.
+      openPdf();
+    }
+  };
+  const download = () => {
+    if (!pdf) return;
+    const url = URL.createObjectURL(pdf);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+  };
+  const openPdf = () => {
+    if (!pdf) return;
+    const url = URL.createObjectURL(pdf);
+    window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
+  const ready = !!pdf;
+  const shareFiles = canShareFiles();
 
   return (
     <div className="report-overlay">
       <div className="report-bar report-noprint">
         <button type="button" className="btn btn-ghost" onClick={onClose}>← Close</button>
         <span className="report-bar-title">Critical report · {total} order{total === 1 ? '' : 's'}</span>
-        <button type="button" className="btn btn-primary" onClick={() => window.print()}>🖨️ Print / Save PDF</button>
+        <div className="report-actions">
+          {!ready && !err && <span className="report-prog"><span className="report-prog-fill" style={{ width: `${pct}%` }} /><span className="report-prog-txt">Preparing PDF… {pct}%</span></span>}
+          {ready && shareFiles && <button type="button" className="btn btn-primary" onClick={share}>📤 Share PDF</button>}
+          {ready && <button type="button" className="btn btn-ghost" onClick={download}>⬇︎ Save</button>}
+          {ready && !shareFiles && <button type="button" className="btn btn-primary" onClick={openPdf}>📄 Open PDF</button>}
+          {err && <button type="button" className="btn btn-primary" onClick={() => window.print()}>🖨️ Print</button>}
+        </div>
       </div>
 
       <div className="report-sheet">
@@ -93,7 +137,7 @@ export default function CriticalReport({ followups = [], images = {}, onClose })
           if (!rows.length) return null;
           return (
             <section key={s.key} className="rep-section">
-              <h2 className="rep-section-h">{s.label} <span className="rep-count">({rows.length})</span></h2>
+              <h2 className="rep-section-h">{HTML_LABEL[s.key]} <span className="rep-count">({rows.length})</span></h2>
               {rows.map((f) => <ReportRow key={f.id} f={f} images={images} />)}
             </section>
           );
