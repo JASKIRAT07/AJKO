@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  stageInfo, formatDateTime, allowedTransitions,
+  stageInfo, formatDateTime, allowedTransitions, vendorVisibleStage,
 } from '../utils/format';
 import { setStage } from '../utils/actions';
 import { shareOrder } from '../utils/share';
@@ -61,7 +61,10 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
   const nav = useNavigate();
   const urg = order.urgency;
   const overdue = !!urg?.overdue;
-  const stageColor = stageInfo(order.stage).color;
+  // A vendor never sees past Shop ready — freeze the DISPLAYED stage only; all
+  // action logic below still uses the real order.stage.
+  const viewStage = vendorVisibleStage(order.stage, isVendor);
+  const stageColor = stageInfo(viewStage).color;
   const ownChannel = order.channelId === profile?.channelId;
   const canAct = isAdmin || isTeam || (isVendor && ownChannel);
   const canShare = isVendor || isAdmin; // team members cannot share
@@ -118,9 +121,9 @@ function OrderCard({ order, channelCode, createdByName, inFeed }) {
       )}
 
       {/* Status */}
-      <div style={{ margin: '10px 0 8px' }} onClick={go}><StagePipeline stage={order.stage} compact /></div>
+      <div style={{ margin: '10px 0 8px' }} onClick={go}><StagePipeline stage={viewStage} compact /></div>
       {(() => {
-        const s = stageInfo(order.stage);
+        const s = stageInfo(viewStage);
         return (
           <div onClick={go} style={{ background: `${s.color}1a`, color: s.color, borderRadius: 10, padding: '9px 0', fontWeight: 800, fontSize: 13.5, textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}>
             <span className="dot" style={{ background: s.color }} /> {s.label}

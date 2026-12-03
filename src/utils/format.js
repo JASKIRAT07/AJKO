@@ -21,6 +21,23 @@ export const STAGE_ORDER = ['new', 'inprogress', 'ready', 'handedover', 'ready_n
 // How far a vendor's pipeline/actions go (Shop ready). Team/admin see all.
 export const VENDOR_LAST_STAGE = 'handedover';
 
+// Cap the stage a VENDOR is shown. A vendor must never see past Shop ready, so
+// Ready NPD / Order fulfilled (and anything later) are frozen to Shop ready in
+// the vendor's VIEW only. The REAL stage stays untouched in the data — this
+// changes nothing but what the vendor reads. No-op for team/admin.
+export function vendorVisibleStage(stage, isVendor = true) {
+  if (!isVendor) return stage;
+  const cap = STAGE_ORDER.indexOf(VENDOR_LAST_STAGE);
+  const i = STAGE_ORDER.indexOf(stage);
+  return i > cap ? VENDOR_LAST_STAGE : stage; // newedited/other (-1) pass through
+}
+// A history/stage value is beyond what a vendor may see (strictly past the cap).
+export function vendorBeyondCap(stage) {
+  const cap = STAGE_ORDER.indexOf(VENDOR_LAST_STAGE);
+  const i = STAGE_ORDER.indexOf(stage);
+  return i > cap;
+}
+
 // "New (Edited)" rolls up into New for filtering/counting. A vendor progresses
 // it forward exactly like a fresh New order.
 export function matchesStageFilter(stage, key) {

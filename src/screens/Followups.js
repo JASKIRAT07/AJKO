@@ -248,8 +248,12 @@ export default function Followups() {
     if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
     const q = search.trim().toLowerCase();
     if (q) {
-      out = out.filter((f) => String(f.jewelCamNumber || '').toLowerCase().includes(q)
-        || String(f.nickname || '').toLowerCase().includes(q));
+      // Match the Jewel Cam number, nickname, OR any active item's AO number,
+      // item name, or supplier code — typing any of these finds the order.
+      const hit = (v) => String(v || '').toLowerCase().includes(q);
+      out = out.filter((f) => hit(f.jewelCamNumber)
+        || hit(f.nickname)
+        || (f.activeItems || []).some((it) => hit(it.appOrderNo) || hit(it.name) || hit(it.supplierCode)));
     }
     // ONE correct numeric sequence, latest first, in EVERY view. Word-named
     // entries (e.g. "Harpal") have no number → grouped at the very end, never

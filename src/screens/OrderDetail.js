@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useUsers, useChannels } from '../hooks/useCollections';
 import {
   getUrgency, formatDate, formatDateTime, stageInfo, allowedTransitions, typeLabel,
+  vendorVisibleStage, vendorBeyondCap,
 } from '../utils/format';
 import { setStage, deleteOrder } from '../utils/actions';
 import { getStreamPlayback } from '../utils/stream';
@@ -47,6 +48,12 @@ export default function OrderDetail() {
   const creator = users.find((u) => u.id === order.createdBy);
   const canAct = isAdmin || isTeam || (isVendor && order.channelId === profile?.channelId);
   const transitions = canAct ? allowedTransitions(order.stage, profile?.role) : [];
+  // Vendor VIEW freeze at Shop ready — displayed stage/pipeline/audit only. The
+  // real order.stage drives all transitions/actions above, unchanged.
+  const viewStage = vendorVisibleStage(order.stage, isVendor);
+  const auditHistory = isVendor
+    ? (order.stageHistory || []).filter((h) => !vendorBeyondCap(h.stage))
+    : (order.stageHistory || []);
   const canShare = isAdmin || isVendor; // not team members
   const removeOrder = async () => {
     if (!window.confirm(`Delete order ${order.appOrderNo}? It will be removed from all lists, counts and the tracker.`)) return;
@@ -102,14 +109,14 @@ export default function OrderDetail() {
             <h2 style={{ margin: 0, fontSize: 20 }}>{order.itemName}</h2>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <StageBadge stage={order.stage} />
+            <StageBadge stage={viewStage} />
             <MetalBadge metal={order.metal} />
             <UrgencyBadge urgency={urgency} />
             {order.edited && <EditedBadge />}
           </div>
         </div>
 
-        <div className="card stage-card" style={{ marginTop: 14 }}><StagePipeline stage={order.stage} /></div>
+        <div className="card stage-card" style={{ marginTop: 14 }}><StagePipeline stage={viewStage} /></div>
 
         {transitions.length > 0 && (
           <div className="detail-cta-row" style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
@@ -160,23 +167,29 @@ export default function OrderDetail() {
 
         {!isVendor && creator && <div className="faint" style={{ fontSize: 12, marginTop: 12 }}>Created by {creator.name} · {formatDateTime(order.createdAt)}</div>}
 
-        {order.stageHistory?.length > 0 && (
+        {auditHistory.length > 0 && (
           <div className="card card-tight" style={{ marginTop: 18 }}>
             <button className="row-between" style={{ width: '100%', background: 'none', padding: 0 }} onClick={() => setAuditOpen((o) => !o)}>
-              <span style={{ fontWeight: 800 }}>Audit log <span className="faint" style={{ fontWeight: 500 }}>({order.stageHistory.length})</span></span>
+              <span style={{ fontWeight: 800 }}>Audit log <span className="faint" style={{ fontWeight: 500 }}>({auditHistory.length})</span></span>
               <span style={{ transform: auditOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}><IcChevron size={18} /></span>
             </button>
             {auditOpen && (
               <div style={{ marginTop: 10 }}>
-                {[...order.stageHistory].reverse().map((h, i, arr) => (
+                {[...auditHistory].reverse().map((h, i, arr) => {
+                  // Cap any stage label for the vendor (e.g. a "Ready NPD → Shop
+                  // ready" move-back shows only Shop ready — never Ready NPD).
+                  const toStage = vendorVisibleStage(h.stage, isVendor);
+                  const fromStage = h.fromStage ? vendorVisibleStage(h.fromStage, isVendor) : null;
+                  const showFrom = fromStage && fromStage !== toStage;
+                  return (
                   <div key={i} style={{ display: 'flex', gap: 10, padding: '8px 0', borderBottom: i < arr.length - 1 ? '1px solid var(--line)' : 'none' }}>
-                    <span className="dot" style={{ background: stageInfo(h.stage).color, marginTop: 6 }} />
+                    <span className="dot" style={{ background: stageInfo(toStage).color, marginTop: 6 }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>
                         {h.direction === 'create'
-                          ? <>Order created — <span style={{ color: stageInfo(h.stage).color }}>{stageInfo(h.stage).label}</span></>
+                          ? <>Order created — <span style={{ color: stageInfo(toStage).color }}>{stageInfo(toStage).label}</span></>
                           : <>
-                              {h.fromStage ? `${stageInfo(h.fromStage).label} ` : ''}→ <span style={{ color: stageInfo(h.stage).color }}>{stageInfo(h.stage).label}</span>
+                              {showFrom ? `${stageInfo(fromStage).label} ` : ''}→ <span style={{ color: stageInfo(toStage).color }}>{stageInfo(toStage).label}</span>
                               {h.direction === 'back' ? ' (moved back)' : h.direction === 'rework' ? ' (sent for rework)' : ''}
                             </>}
                       </div>
@@ -185,7 +198,8 @@ export default function OrderDetail() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

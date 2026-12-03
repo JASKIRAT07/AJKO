@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'no-putaside-v147';
+export const AUTH_BUILD = 'tracker-search-task-vendor-v148';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);

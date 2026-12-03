@@ -122,8 +122,15 @@ function istYMD(d) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
-const DONE_STAGES = ['ready', 'handedover'];
-const isPending = (stage) => !DONE_STAGES.includes(stage);
+// Vendors are chased ONLY while an order is genuinely in their hands and
+// needs action: AJKO "new"/"newedited" (tracker: Team processed) and
+// "inprogress" (tracker: Vendor processed). Everything else is excluded:
+//  - "ready"       → Vendor ready : nothing for the vendor to chase
+//  - "handedover"  → Shop ready   : with the shop now
+//  - "ready_npd" / "order_fulfilled" → completed (previously, wrongly, treated
+//    as still-pending, so vendors were reminded about finished orders).
+const PENDING_STAGES = ['new', 'newedited', 'inprogress'];
+const isPending = (stage) => PENDING_STAGES.includes(stage);
 
 // Sort orders by their numeric AO- number, ascending.
 function sortByNo(list) {
@@ -286,6 +293,28 @@ exports.waOnOrderUpdate = onDocumentUpdated({ document: 'orders/{id}', secrets: 
   const after = event.data?.after?.data();
   if (!before || !after || after.isDraft || !after.channelId) return;
 
+  // (0) Draft PUBLISHED → the order is now "Team processed" and is a NEW ORDER
+  // to the vendor (the create-time alerts skipped it while it was a draft). Fire
+  // the same new-order push + WhatsApp, idempotently (waNewOrderSent guards any
+  // double-send). This is the moment the order first becomes visible to them.
+  const justPublished = before.isDraft === true && after.isDraft === false;
+  if (justPublished && after.waNewOrderSent !== true) {
+    const vendSnap = await db.collection('users').where('channelId', '==', after.channelId).get();
+    const vendors = vendSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((u) => u.role === 'vendor' && u.isActive !== false);
+    await Promise.all(vendors.map((v) => createNotification(v.id, {
+      type: 'new',
+      title: `New Order — ${after.appOrderNo || ''}`,
+      orderId: event.params.id,
+    })));
+    await waToChannelVendors(after.channelId, 'new_order_alert', [
+      after.appOrderNo, after.itemName, formatDMY(toDate(after.dueDate)),
+    ]);
+    await event.data.after.ref.update({ waNewOrderSent: true })
+      .catch((e) => logger.error('mark waNewOrderSent (publish) failed', e));
+  }
+
   // (a) Stage moved INTO rework.
   if (before.stage !== 'rework' && after.stage === 'rework') {
     await waToChannelVendors(after.channelId, 'order_rework', [
@@ -294,7 +323,9 @@ exports.waOnOrderUpdate = onDocumentUpdated({ document: 'orders/{id}', secrets: 
   }
 
   // (b) Stage moved INTO "New (Edited)" — describe the newly-appended changes.
-  if (before.stage !== 'newedited' && after.stage === 'newedited') {
+  // Skip when this very update is the first publish of a draft: that's a brand-
+  // new order to the vendor (handled by (0)), not an "order details updated".
+  if (!justPublished && before.stage !== 'newedited' && after.stage === 'newedited') {
     const prevLen = Array.isArray(before.changes) ? before.changes.length : 0;
     const fresh = (Array.isArray(after.changes) ? after.changes : []).slice(prevLen);
     const desc = fresh.length

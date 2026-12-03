@@ -101,6 +101,9 @@ export default function TaskCard({
           {/* Controls */}
           {!editing && !reassigning && (
             <div className="task-card-actions">
+              {onOpenOrder && orderNo != null && (
+                <button type="button" className="task-open-order" onClick={() => onOpenOrder(orderNo)}>Open order →</button>
+              )}
               {canManage && !task.done && <button type="button" onClick={() => setEditing(true)}>Edit</button>}
               {canManage && !task.done && staff.length > 0 && <button type="button" onClick={() => setReassigning(true)}>Reassign</button>}
               {canManage && <button type="button" className="danger" onClick={remove}>Delete</button>}
