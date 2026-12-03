@@ -8,7 +8,7 @@ import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
-  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
+  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason, criticalSegments,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam, taskDueSoon,
 } from '../utils/followups';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
@@ -115,17 +115,19 @@ export default function Followups() {
   const [metalFilter, setMetalFilter] = useState(s0.metalFilter || '');
   const [showRange, setShowRange] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
-  // Today work-mode toggle (work on today's call list). Doesn't auto-lock filters.
+  // Daily-check work-mode toggle (work the day's critical + urgent list). Doesn't
+  // auto-lock filters. `daySegment` drills into one segment within that list.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
+  const [daySegment, setDaySegment] = useState(s0.daySegment || 'all'); // all|overdue|due_today|due_soon|urgent
   const [hasNote, setHasNote] = useState(!!s0.hasNote); // only orders with a diary note
 
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, hasNote,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, hasNote,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, hasNote]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, hasNote]);
 
   // Vendor filter list = ONLY official certified vendors (channel codes from
   // Members — the same source the Home channel search uses), limited to those
@@ -162,18 +164,25 @@ export default function Followups() {
     placeCall(callVendor);
   };
 
-  // Today's call list (DERIVED, never stored): open orders that are urgent /
-  // overdue / due today / due within 3 days, PLUS orders a member manually
-  // pinned for TODAY. Rebuilt live from due dates + flags; manual pins expire
-  // next day. Map id → reason, computed ALWAYS so the "Today's calls" bar works
-  // even when the Today view is off.
-  const todayReasons = useMemo(() => {
+  // Daily-check list (DERIVED, never stored): OPEN orders in the critical window
+  // (overdue ≤2 days / due today / due in next 2 days) OR urgent-flagged. Rebuilt
+  // live from due dates + flags. `reasons` = id → display pill; `segsById` = id →
+  // which segments it belongs to (for the drill-in chips). Computed ALWAYS so the
+  // progress bar works even when the mode is off.
+  const dailyData = useMemo(() => {
     const now = new Date();
-    const m = new Map();
-    activeFollowups.forEach((f) => { const t = todayReason(f, now); if (t) m.set(f.id, t); });
-    return m;
+    const reasons = new Map();
+    const segsById = new Map();
+    activeFollowups.forEach((f) => {
+      const segs = criticalSegments(f, now);
+      if (!segs.length) return;
+      segsById.set(f.id, segs);
+      reasons.set(f.id, todayReason(f, now));
+    });
+    return { reasons, segsById };
   }, [activeFollowups]);
-  // Progress bar: today's list total + how many had an action logged today.
+  const todayReasons = dailyData.reasons;
+  // Progress bar: the daily list's total + how many had an action logged today.
   const todayStats = useMemo(() => {
     let total = 0; let done = 0;
     activeFollowups.forEach((f) => {
@@ -183,6 +192,15 @@ export default function Followups() {
     });
     return { total, done };
   }, [activeFollowups, todayReasons]);
+  // Per-segment counts for the drill-in chips (an order can count in several).
+  const segmentCounts = useMemo(() => {
+    const c = { all: 0, overdue: 0, due_today: 0, due_soon: 0, urgent: 0 };
+    dailyData.segsById.forEach((segs) => {
+      c.all += 1;
+      segs.forEach((s) => { if (c[s] != null) c[s] += 1; });
+    });
+    return c;
+  }, [dailyData]);
 
   // AJKO order id → its first image URL (for small item thumbnails on cards).
   // Derived from the orders snapshot; never stored on the tracker item.
@@ -235,9 +253,12 @@ export default function Followups() {
 
   const list = useMemo(() => {
     let out = activeFollowups;
-    // Today sets the POOL; every other filter narrows WITHIN it (never pulls in
-    // orders outside today). No filter is auto-selected when Today turns on.
-    if (todayMode) out = out.filter((f) => todayReasons.has(f.id));
+    // Daily check sets the POOL; every other filter narrows WITHIN it (never
+    // pulls in orders outside it). A drill-in segment narrows to one segment.
+    if (todayMode) {
+      out = out.filter((f) => todayReasons.has(f.id));
+      if (daySegment !== 'all') out = out.filter((f) => (dailyData.segsById.get(f.id) || []).includes(daySegment));
+    }
     if (hasNote) out = out.filter((f) => Object.keys(f.notesByLetter || {}).length > 0);
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
@@ -279,7 +300,7 @@ export default function Followups() {
     };
     const cmp = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, todayReasons, hasNote]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dailyData, todayReasons, hasNote]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -353,12 +374,12 @@ export default function Followups() {
           })}
         </div>
 
-        {/* Today's calls bar (~60%) + on/off toggle (~40%) on ONE line */}
+        {/* Daily check: critical + urgent progress bar (~60%) + on/off toggle (~40%) */}
         <div className="today-row">
           <div className="fu-progress-wrap today-bar">
             <div className="fu-progress-head">
-              <span className="today-bar-label">📞 Today’s calls</span>
-              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total}</span>
+              <span className="today-bar-label">🎯 Daily check</span>
+              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total} done today</span>
             </div>
             <div className="fu-progress today-prog">
               <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
@@ -367,12 +388,34 @@ export default function Followups() {
           <button
             type="button"
             className={`today-toggle ${todayMode ? 'on' : ''}`}
-            title="Orders to be checked today"
-            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) setMode('list'); }}
+            title="Work the day's critical + urgent list"
+            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) { setMode('list'); setDaySegment('all'); } }}
           >
-            {todayMode ? '✓ Today on' : `☀️ Today${todayStats.total ? ` · ${todayStats.total}` : ''}`}
+            {todayMode ? '✓ Daily on' : `🎯 Daily${todayStats.total ? ` · ${todayStats.total}` : ''}`}
           </button>
         </div>
+
+        {/* Drill-in segments — only inside the daily list. Tap one to narrow. */}
+        {todayMode && (
+          <div className="day-seg-row">
+            {[
+              ['all', 'All', segmentCounts.all],
+              ['overdue', '⚠️ Overdue', segmentCounts.overdue],
+              ['due_today', '📅 Due today', segmentCounts.due_today],
+              ['due_soon', '🔜 Due soon', segmentCounts.due_soon],
+              ['urgent', '⭐ Urgent', segmentCounts.urgent],
+            ].map(([key, label, n]) => (
+              <button
+                key={key}
+                type="button"
+                className={`day-seg ${daySegment === key ? 'on' : ''}`}
+                onClick={() => setDaySegment(key)}
+              >
+                {label}{typeof n === 'number' ? ` · ${n}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
 
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
@@ -483,7 +526,7 @@ export default function Followups() {
               return list.length === 0 ? (
                 <div className="empty">
                   <div className="big">{todayMode ? '✅' : '📋'}</div>
-                  {todayMode ? 'All clear for today — nothing left to call.' : `Nothing here${search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}`}
+                  {todayMode ? 'All clear — nothing critical or urgent left for today.' : `Nothing here${search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}`}
                 </div>
               ) : (
                 list.map((f) => (

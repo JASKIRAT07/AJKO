@@ -231,26 +231,40 @@ export function decorateFollowup(f) {
 // on today's list), overdue, due today, or due within the next 3 days.
 // Completed/cancelled/removed orders never qualify. Returns { reason, tone } for
 // the pill tag.
-export function todayReason(f, now = new Date()) {
+// The critical due window, in IST calendar days (so each boundary flips at IST
+// midnight, consistent with the checked-today boundary): overdue by UP TO 2 days,
+// due today, or due within the next 2 days. Returns null outside that window.
+export function criticalDueKind(f, now = new Date()) {
   if (!f || f.closed || f.removed) return null;
-  const urgent = !!f.urgent;
-  let dueKind = null;
-  let dueDays = null;
-  if (typeof f.dueMs === 'number') {
-    // Day difference measured in IST calendar days (so "due today" flips at IST
-    // midnight, consistent with the checked-today boundary).
+  if (typeof f.dueMs !== 'number') return null;
+  const diff = istDayIndex(f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
+  if (diff < 0) return diff >= -2 ? 'overdue' : null; // overdue capped at 2 days
+  if (diff === 0) return 'due_today';
+  if (diff <= 2) return 'due_soon';
+  return null;
+}
+
+// Which daily-list segments an OPEN order belongs to: any of overdue / due_today
+// / due_soon (the critical window) PLUS urgent. [] = not in the daily list.
+export function criticalSegments(f, now = new Date()) {
+  const segs = [];
+  const dk = criticalDueKind(f, now);
+  if (dk) segs.push(dk);
+  if (f && f.urgent && !f.closed && !f.removed) segs.push('urgent');
+  return segs;
+}
+
+// Single display pill for a daily-list card — most-critical reason first.
+export function todayReason(f, now = new Date()) {
+  const segs = criticalSegments(f, now);
+  if (!segs.length) return null;
+  if (segs.includes('overdue')) return { reason: 'Overdue', tone: 'overdue' };
+  if (segs.includes('due_today')) return { reason: 'Due today', tone: 'today' };
+  if (segs.includes('due_soon')) {
     const diff = istDayIndex(f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
-    if (diff < 0) dueKind = 'overdue';
-    else if (diff === 0) dueKind = 'due_today';
-    else if (diff <= 3) { dueKind = 'due_soon'; dueDays = diff; }
+    return { reason: `Due in ${diff}d`, tone: 'soon' };
   }
-  if (!urgent && dueKind == null) return null;
-  let reason; let tone;
-  if (urgent) { reason = '⭐ Urgent'; tone = 'urgent'; }
-  else if (dueKind === 'overdue') { reason = 'Overdue'; tone = 'overdue'; }
-  else if (dueKind === 'due_today') { reason = 'Due today'; tone = 'today'; }
-  else { reason = `Due in ${dueDays}d`; tone = 'soon'; }
-  return { reason, tone };
+  return { reason: '⭐ Urgent', tone: 'urgent' };
 }
 
 // ---- Mapping an AJKO order → a follow-up item ----------------------------

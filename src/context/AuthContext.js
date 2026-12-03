@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'vendor-tracker-status-mirror-v149';
+export const AUTH_BUILD = 'daily-check-list-segments-v150';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);
