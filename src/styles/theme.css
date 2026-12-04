@@ -921,7 +921,7 @@ body {
 .today-pill--soon { background: rgba(245, 158, 11, .18); color: #b45309; }
 .today-pill--manual { background: rgba(139, 92, 246, .14); color: #7c3aed; }
 
-/* Per-card button row: Urgent · Take action (orange) · Open */
+/* Per-card button row: Urgent · Log action (orange) · Open */
 .fu2-btnrow { display: flex; gap: 7px; padding: 2px 14px 10px; }
 .fu2-btn {
   /* Sleeker, shorter — ~55% of the old vertical height. Positions/colours kept. */

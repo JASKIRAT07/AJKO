@@ -11,6 +11,7 @@ import {
   avatarColor, avatarInitial, relDateTime, eventIcon, eventLabel,
 } from '../utils/historyFormat';
 import { useAuth } from '../context/AuthContext';
+import { useUsers } from '../hooks/useCollections';
 import { MetalBadge } from './Badges';
 import ThumbImage from './ThumbImage';
 import { NoteChip } from './NoteBlock';
@@ -25,16 +26,19 @@ export function FuChip({ stageKey, small }) {
   );
 }
 
-// Per-item "Take action" window. The item is already selected (no picker).
+// Per-item unified "Log action" window. The item is already selected (no picker).
 // Rendered via a PORTAL to <body> so its fixed overlay never resolves against a
 // transformed ancestor card (which otherwise rendered it as a blank screen).
 export function ActionModal({ followup, itemLetter, actor, onClose }) {
+  const users = useUsers();
+  const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
   const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
   const [action, setAction] = useState('');
   const [result, setResult] = useState('');
   const [newStage, setNewStage] = useState('');
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
+  const [taskAsg, setTaskAsg] = useState(actor?.id || ''); // assignee defaults to creator
   const [busy, setBusy] = useState(false);
   // Moving a New-order item INTO a processed stage needs due date, where
   // processed and supplier code. We PRE-FILL from whatever the item already has
@@ -60,18 +64,27 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
 
   const save = async () => {
     if (!action || busy || !item) return;
+    // "Added note" is the pure-note action — its result IS the note, so it must
+    // carry some text. Other actions may have an empty result (a bare call).
+    if (action === 'Added note' && !result.trim()) {
+      alert('Type the note in “What happened?”.');
+      return;
+    }
     if (needsDetails && (!procDue || !procChannel.trim() || !procSupplier.trim())) {
       alert('Moving into a processed stage needs a due date, where processed, and supplier code.');
       return;
     }
     setBusy(true);
     try {
+      const asg = staff.find((u) => u.id === taskAsg);
       await logAction(followup.id, {
         action,
         result: result.trim(),
         itemLetter: item.letter,
         newStage,
-        task: taskNote.trim() ? { note: taskNote.trim(), dueDate: taskDue } : null,
+        task: taskNote.trim()
+          ? { note: taskNote.trim(), dueDate: taskDue, assigneeId: asg ? asg.id : (actor?.id || ''), assigneeName: asg ? asg.name : (actor?.name || '') }
+          : null,
         itemPatch: needsDetails
           ? { dueDate: new Date(procDue).getTime(), channel: procChannel, supplierCode: procSupplier.trim() }
           : null,
@@ -86,10 +99,10 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
   return createPortal(
     <div className="modal-back" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginTop: 0 }}>Take action · {followup.jewelCamNumber} item {item ? item.letter : itemLetter}</h3>
+        <h3 style={{ marginTop: 0 }}>Log action · {followup.jewelCamNumber} · item {item ? item.letter : itemLetter}</h3>
         {item && item.name && <p className="faint" style={{ marginTop: -6, fontSize: 13 }}>{item.name}</p>}
 
-        <div className="section-title" style={{ marginTop: 4 }}>What did you do?</div>
+        <div className="section-title" style={{ marginTop: 4 }}>What did you do? <span className="req">*</span></div>
         <div className="pill-row" style={{ marginBottom: 6 }}>
           {FU_ACTIONS.map((a) => (
             <button key={a} type="button" className={`chip ${action === a ? 'chip-active' : ''}`} onClick={() => setAction(a)}>{a}</button>
@@ -97,12 +110,12 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
         </div>
 
         <div className="field" style={{ marginTop: 8 }}>
-          <label>Result / note</label>
+          <label>What happened? <span className="faint" style={{ fontWeight: 500 }}>(saved as the note)</span></label>
           <textarea className="textarea" autoComplete="off" value={result} onChange={(e) => setResult(e.target.value)} placeholder="e.g. Vendor says polish done, picking up tomorrow" />
         </div>
 
         <div className="field">
-          <label>Update stage (optional)</label>
+          <label>Move stage? <span className="faint" style={{ fontWeight: 500 }}>(optional)</span></label>
           <select className="select" value={newStage} onChange={(e) => setNewStage(e.target.value)}>
             <option value="">No change{item ? ` (now ${fuStage(item.stage).label})` : ''}</option>
             {FU_ALL_STAGES.map((s) => <option key={s.key} value={s.key} style={{ color: s.color }}>{s.label}</option>)}
@@ -126,12 +139,21 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
         )}
 
         <div className="field">
-          <label>Create follow-up task (optional)</label>
+          <label>Add a task? <span className="faint" style={{ fontWeight: 500 }}>(optional)</span></label>
           <input className="input" autoComplete="off" value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder="e.g. Karigar to send murki designs" />
           {taskNote.trim() && (
-            <div style={{ marginTop: 8 }}>
-              <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Resurface on</label>
-              <input className="input" autoComplete="off" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+            <div className="row-2" style={{ marginTop: 8 }}>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Assign to</label>
+                <select className="select" value={taskAsg} onChange={(e) => setTaskAsg(e.target.value)}>
+                  {!staff.some((u) => u.id === actor?.id) && <option value={actor?.id || ''}>{actor?.name || 'Me'} (me)</option>}
+                  {staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === actor?.id ? ' (me)' : ''}</option>)}
+                </select>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Resurface on</label>
+                <input className="input" autoComplete="off" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+              </div>
             </div>
           )}
         </div>
@@ -139,9 +161,10 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
           <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={!action || busy} onClick={save}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving…' : 'Save & done'}
           </button>
         </div>
+        <p className="faint" style={{ fontSize: 12, textAlign: 'center', margin: '10px 0 0' }}>Log an action on every order on your list, every day.</p>
       </div>
     </div>,
     document.body,
@@ -225,7 +248,7 @@ function FollowupCard({ followup, todayReason: reason, dailyFlag = null, images 
   const logCall = (e) => {
     e.stopPropagation();
     if (multi) { nav(`/followups/${encodeURIComponent(jewelCamId(followup.jewelCamNumber))}`); return; }
-    setShowAction(true); // single item → quick inline Take action
+    setShowAction(true); // single item → quick inline Log action
   };
   // Per-item channel + supplier (AJKO → "AO-xxx · supplier"; else "channel · SP").
   // The metal badge rides at the END of each item's own line (item-wise).
@@ -337,19 +360,19 @@ function FollowupCard({ followup, todayReason: reason, dailyFlag = null, images 
         </div>
       )}
 
-      {/* Sleek button row: Urgent · Take action (orange) · Open */}
+      {/* Sleek button row: Urgent · Log action (orange) · Open */}
       <div className="fu2-btnrow" onClick={(e) => e.stopPropagation()}>
         {!followup.closed && (
           <button type="button" className={`fu2-btn fu2-btn--urgent ${followup.urgent ? 'on' : ''}`} aria-pressed={followup.urgent} disabled={busyUrg} onClick={onUrgentClick}>
             {followup.urgent ? '★ Urgent' : '☆ Urgent'}
           </button>
         )}
-        {/* Take action stays available on a CLOSED (fulfilled / Ready NPD /
+        {/* Log action stays available on a CLOSED (fulfilled / Ready NPD /
             cancelled) order — it is the only way to move a stage BACK from the
             list. Urgent above remains hidden when closed. */}
         <button type="button" className="fu2-btn fu2-btn--take" onClick={logCall}
-          title={multi ? 'Opens the order to pick an item' : 'Take action on this item'}>
-          {multi ? '📞 Take action →' : '📞 Take action'}
+          title={multi ? 'Opens the order to pick an item' : 'Log an action on this item'}>
+          {multi ? '📝 Log action →' : '📝 Log action'}
         </button>
         <button type="button" className="fu2-btn fu2-btn--open" onClick={(e) => { e.stopPropagation(); go(); }}>Open →</button>
       </div>

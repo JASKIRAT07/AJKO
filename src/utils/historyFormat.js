@@ -3,7 +3,7 @@
 
 export const ACTION_ICON = {
   Called: '📞', Messaged: '💬', 'Checked Jewelkam': '🔎',
-  'Asked Jaskirat': '🙋', 'Asked Gurlal Singh': '🙋', Visited: '📍',
+  'Asked Jaskirat': '🙋', 'Asked Gurlal Singh': '🙋', 'Added note': '📝', Visited: '📍',
   'Order fulfilled': '🏆', 'Ready NPD': '🟢', 'Stage updated': '🔄',
   'Marked urgent': '⭐', 'Removed urgent': '☆', 'Details edited': '✏️',
   'Nickname set': '🏷️', Assigned: '👤', 'Note updated': '📝',

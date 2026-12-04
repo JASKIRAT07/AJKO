@@ -223,19 +223,35 @@ export default function Followups() {
   }, [rawOrders]);
 
   // Every item-note across orders (for the Notes list view), newest order first.
+  // Notes list = EXISTING per-item notes (preserved) + every Log-action RESULT
+  // (the result IS the note now). Newest first.
   const notesList = useMemo(() => {
     const rows = [];
-    [...activeFollowups]
-      .sort((a, b) => (numOf(b.jewelCamNumber) || 0) - (numOf(a.jewelCamNumber) || 0))
-      .forEach((f) => {
-        Object.entries(f.notesByLetter || {}).forEach(([letter, note]) => {
-          const it = (f.items || []).find((x) => x.letter === letter);
-          rows.push({
-            key: `${f.id}_${letter}`, orderId: f.id, jewelCamNumber: f.jewelCamNumber,
-            nickname: f.nickname, repStage: f.repStage, letter, itemName: (it && it.name) || '', note,
-          });
+    activeFollowups.forEach((f) => {
+      // Existing saved per-item notes.
+      Object.entries(f.notesByLetter || {}).forEach(([letter, note]) => {
+        const it = (f.items || []).find((x) => x.letter === letter);
+        rows.push({
+          key: `${f.id}_note_${letter}`, orderId: f.id, jewelCamNumber: f.jewelCamNumber,
+          nickname: f.nickname, repStage: f.repStage, letter, itemName: (it && it.name) || '',
+          note, action: '', at: (note && (note.editedAt || note.at)) || 0,
         });
       });
+      // Log-action results — each non-empty result from a real action entry.
+      (f.history || []).forEach((h, idx) => {
+        const isAction = h.source === 'action' || (!h.source && h.action);
+        const text = (h.result || '').trim();
+        if (!isAction || !text) return;
+        const it = (f.items || []).find((x) => x.letter === h.itemLetter);
+        rows.push({
+          key: `${f.id}_res_${h.timestamp || 0}_${idx}`, orderId: f.id, jewelCamNumber: f.jewelCamNumber,
+          nickname: f.nickname, repStage: f.repStage, letter: h.itemLetter || '',
+          itemName: (it && it.name) || h.itemName || '', action: h.action || '',
+          note: { text, byName: h.byName || h.by || '', at: h.timestamp || 0 }, at: h.timestamp || 0,
+        });
+      });
+    });
+    rows.sort((a, b) => (b.at || 0) - (a.at || 0));
     return rows;
   }, [activeFollowups]);
 
@@ -716,7 +732,7 @@ function MapGrid({ grid, byNum, tombstones, onTile }) {
 // Notes list view — every order that has a diary note, scannable in one place.
 function NotesView({ rows, onOpen }) {
   if (!rows.length) {
-    return <div className="empty"><div className="big">📝</div>No notes yet. Add one from an item on an order’s detail.</div>;
+    return <div className="empty"><div className="big">📝</div>No notes yet. Log an action with a result (or the “Added note” action) to create one.</div>;
   }
   return (
     <div style={{ marginTop: 12 }}>
@@ -724,7 +740,8 @@ function NotesView({ rows, onOpen }) {
       {rows.map((r) => (
         <div key={r.key} className="card card-tight note-list-card" style={{ marginBottom: 8, cursor: 'pointer' }} onClick={() => onOpen(r.jewelCamNumber)}>
           <div className="note-list-head">
-            <span className="note-list-num">Jewelkam · {r.jewelCamNumber} · Item {r.letter}{r.itemName ? ` (${r.itemName})` : ''}</span>
+            <span className="note-list-num">Jewelkam · {r.jewelCamNumber}{r.letter ? ` · Item ${r.letter}` : ''}{r.itemName ? ` (${r.itemName})` : ''}</span>
+            {r.action && <span className="chip" style={{ fontSize: 11, padding: '2px 8px' }}>{r.action}</span>}
             <FuChip stageKey={r.repStage} small />
           </div>
           {r.nickname && <div className="faint" style={{ fontSize: 12.5, marginTop: 2 }}>{r.nickname}</div>}

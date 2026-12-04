@@ -62,8 +62,10 @@ export function fuStage(key) {
 
 // Where a non-AJKO order was processed.
 export const FU_CHANNELS = ['WhatsApp', 'Direct', 'Owner', 'Other'];
-// The only actions that can be logged.
-export const FU_ACTIONS = ['Called', 'Messaged', 'Checked Jewelkam', 'Asked Jaskirat', 'Asked Gurlal Singh', 'Visited'];
+// The only actions that can be logged. "Added note" is the pure-note action
+// (replaces the old separate add-note button); its result IS the note. "Visited"
+// was removed.
+export const FU_ACTIONS = ['Called', 'Messaged', 'Checked Jewelkam', 'Asked Jaskirat', 'Asked Gurlal Singh', 'Added note'];
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export function letterAt(i) { return LETTERS[i] || `#${i + 1}`; }
@@ -786,9 +788,16 @@ export async function logAction(followupId, {
     let newTask = null;
     if (task && task.note && task.note.trim()) {
       taskNote = task.note.trim();
+      // Same shape as addTask so a task raised here is a first-class assigned
+      // task: tied to the acted item, assignee defaults to the creator, carries
+      // its own taskHistory. (Previously these were unassigned.)
+      const asgId = task.assigneeId || actor?.id || '';
+      const asgName = task.assigneeName || actor?.name || '';
+      const selfAssigned = asgId === (actor?.id || '');
       newTask = {
         id: `${now}_${Math.random().toString(36).slice(2, 7)}`,
         note: taskNote,
+        itemLetter: itemLetter || null,
         dueDate: task.dueDate ? new Date(task.dueDate).getTime() : null,
         done: false,
         doneAt: null,
@@ -798,6 +807,12 @@ export async function logAction(followupId, {
         by: actor?.code || actor?.name || 'system',
         byName: actor?.name || '',
         byId: actor?.id || '',
+        assigneeId: asgId,
+        assigneeName: asgName,
+        taskHistory: [
+          taskHistEntry('created', actor, taskNote),
+          ...(selfAssigned ? [] : [taskHistEntry('assigned', actor, `to ${asgName}`)]),
+        ],
       };
     }
 

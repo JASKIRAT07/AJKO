@@ -8,7 +8,7 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   addTask, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest, fuStage, FU_STAGES, setItemNote,
+  createDeleteRequest, fuStage, FU_STAGES,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -171,7 +171,7 @@ export default function FollowupDetail() {
       </div>
 
       <div className="screen screen-pad-bottom">
-        {/* Items at the TOP — each has its own Take action button */}
+        {/* Items at the TOP — each has its own Log action button */}
         <div className="section-title">Items</div>
         {f.items.map((it) => {
           const gone = it.removed || it.deleted;
@@ -227,7 +227,7 @@ export default function FollowupDetail() {
               )}
               {!gone && (
                 <button className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={() => setActing(it.letter)}>
-                  Take action · item {it.letter}
+                  📝 Log action · item {it.letter}
                 </button>
               )}
               {!gone && it.source === 'ajko' && it.orderId && (
@@ -236,10 +236,11 @@ export default function FollowupDetail() {
                 </button>
               )}
 
-              {/* This item's own NOTE and TASKS — right under Take action */}
+              {/* This item's existing NOTE (read-only) and TASKS — under Log action.
+                  New notes are created via the "Added note" action in Log action. */}
               {!gone && (
                 <>
-                  <ItemNote fid={fid} item={it} note={f.notesByLetter[it.letter]} actor={profile} />
+                  <ItemNote note={f.notesByLetter[it.letter]} />
                   <ItemTasks
                     fid={fid} item={it}
                     tasks={(f.tasks || []).filter((t) => (t.itemLetter || f.firstActiveLetter) === it.letter)}
@@ -365,32 +366,16 @@ export default function FollowupDetail() {
   );
 }
 
-// Per-item note — shows the saved note (sticky-note block) + an inline editor.
-// Writes to itemNotes via setItemNote (migrates a legacy order note on first save).
-function ItemNote({ fid, item, note, actor }) {
-  const stored = (note && note.text) || '';
-  const [val, setVal] = useState(stored);
-  useEffect(() => { setVal(stored); }, [stored]);
-  const [busy, setBusy] = useState(false);
-  const dirty = val.trim() !== stored.trim();
-  const save = async () => {
-    setBusy(true);
-    try { await setItemNote(fid, item.letter, val, actor); }
-    catch (e) { alert(`Could not save: ${e.message || e}`); }
-    setBusy(false);
-  };
+// Per-item note — now READ-ONLY. The separate add-note editor was removed; notes
+// are created via the "Added note" action (or any result) in the Log action
+// window and appear in the Notes list. Any EXISTING saved note still displays
+// here so nothing is lost.
+function ItemNote({ note }) {
+  if (!note || !note.text) return null;
   return (
     <div className="item-sub">
       <div className="item-sub-head">📝 Note</div>
-      {note && note.text && <NoteBlockFull note={note} />}
-      <textarea className="textarea" value={val} onChange={(e) => setVal(e.target.value)} style={{ minHeight: 52 }}
-        placeholder={`Note for item ${item.letter}…`} />
-      {dirty && (
-        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-          <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => setVal(stored)}>Cancel</button>
-          <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save note'}</button>
-        </div>
-      )}
+      <NoteBlockFull note={note} />
     </div>
   );
 }
