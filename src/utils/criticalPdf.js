@@ -4,9 +4,9 @@ import { thumbUrl } from './upload';
 
 // Shared definition so the on-screen report and the PDF are identical.
 export const SECTIONS = [
-  { key: 'overdue', label: 'Overdue (<= 2 days)', emoji: '⚠️' },
+  { key: 'overdue', label: 'Overdue (<= 10 days)', emoji: '⚠️' },
   { key: 'due_today', label: 'Due today', emoji: '📅' },
-  { key: 'due_soon', label: 'Due in next 2 days', emoji: '🔜' },
+  { key: 'due_soon', label: 'Due in next 3 days', emoji: '🔜' },
   { key: 'urgent', label: 'Urgent', emoji: '⭐' },
 ];
 const PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
@@ -130,7 +130,7 @@ export async function buildCriticalPdf(followups, images = {}, onProgress = () =
   doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.setTextColor(28, 25, 23);
   doc.text('Critical Orders', M, y + 4); y += 9;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(120, 113, 108);
-  doc.text(`${stamp} IST   -   ${g.total} order${g.total === 1 ? '' : 's'}   -   overdue <=2d / due today / due in 2d / urgent`, M, y); y += 3;
+  doc.text(`${stamp} IST   -   ${g.total} order${g.total === 1 ? '' : 's'}   -   overdue <=10d / due today / due in 3d / urgent`, M, y); y += 3;
   doc.setDrawColor(28, 25, 23); doc.setLineWidth(0.6); doc.line(M, y, RIGHT, y); y += 7;
 
   if (!g.total) {

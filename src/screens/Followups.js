@@ -167,7 +167,7 @@ export default function Followups() {
   };
 
   // Daily-check list (DERIVED, never stored): OPEN orders in the critical window
-  // (overdue ≤2 days / due today / due in next 2 days) OR urgent-flagged. Rebuilt
+  // (overdue ≤10 days / due today / due in next 3 days) OR urgent-flagged. Rebuilt
   // live from due dates + flags. `reasons` = id → display pill; `segsById` = id →
   // which segments it belongs to (for the drill-in chips). Computed ALWAYS so the
   // progress bar works even when the mode is off.
@@ -457,9 +457,9 @@ export default function Followups() {
           <div className="day-seg-row">
             {[
               ['all', 'All', segmentCounts.all],
-              ['overdue', '⚠️ Overdue ≤2d', segmentCounts.overdue],
+              ['overdue', '⚠️ Overdue ≤10d', segmentCounts.overdue],
               ['due_today', '📅 Due today', segmentCounts.due_today],
-              ['due_soon', '🔜 Due in 2d', segmentCounts.due_soon],
+              ['due_soon', '🔜 Due in 3d', segmentCounts.due_soon],
               ['urgent', '⭐ Urgent', segmentCounts.urgent],
             ].map(([key, label, n]) => (
               <button

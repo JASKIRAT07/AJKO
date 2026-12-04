@@ -6,9 +6,9 @@ import ThumbImage from './ThumbImage';
 
 // Nicer on-screen labels (the PDF uses ASCII-safe variants internally).
 const HTML_LABEL = {
-  overdue: '⚠️ Overdue (≤2 days)',
+  overdue: '⚠️ Overdue (≤10 days)',
   due_today: '📅 Due today',
-  due_soon: '🔜 Due in next 2 days',
+  due_soon: '🔜 Due in next 3 days',
   urgent: '⭐ Urgent',
 };
 
@@ -120,7 +120,7 @@ export default function CriticalReport({ followups = [], images = {}, onClose })
       <div className="report-sheet">
         <div className="rep-head">
           <h1>Critical Orders</h1>
-          <div className="rep-sub">{stamp} IST · {total} order{total === 1 ? '' : 's'} · overdue ≤2d · due today · due in 2d · urgent</div>
+          <div className="rep-sub">{stamp} IST · {total} order{total === 1 ? '' : 's'} · overdue ≤10d · due today · due in 3d · urgent</div>
         </div>
 
         {total === 0 && <div className="rep-empty">Nothing critical or urgent right now.</div>}
