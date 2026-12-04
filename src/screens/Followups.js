@@ -296,8 +296,12 @@ export default function Followups() {
     if (metalFilter) out = out.filter((f) => f.activeItems.some((it) => it.metal === metalFilter));
     if (stageKey === 'in_vendor') out = out.filter((f) => IN_VENDOR_STAGES.includes(f.repStage));
     else if (stageKey) out = out.filter((f) => f.repStage === stageKey);
-    if (view === 'pending') out = out.filter((f) => f.status === 'open' && (!f.checkedToday || f.attention));
-    if (view === 'checked') out = out.filter((f) => f.checkedToday && !f.attention);
+    // Check status uses the SAME "handled today" rule as the Daily check bar
+    // (forward stage move OR a task created/completed/updated today). A bare
+    // check/call no longer counts as "Checked", so the Checked count matches the
+    // bar's handled number and Pending = every other open order.
+    if (view === 'pending') out = out.filter((f) => f.status === 'open' && !f.handledToday);
+    if (view === 'checked') out = out.filter((f) => f.status === 'open' && f.handledToday);
     const q = search.trim().toLowerCase();
     if (q) {
       // Match the Jewel Cam number, nickname, OR any active item's AO number,
