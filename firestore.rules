@@ -62,9 +62,19 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
+      // Only an admin may set OR clear an order's `deleted` flag. A delete is a
+      // soft-delete written as a normal update (deleted:true), so without this
+      // guard any team member could delete (or silently un-delete) an order by
+      // writing to it directly. Team/vendor updates (stage changes, edits) must
+      // leave `deleted` exactly as it was — deletion & restore are admin-only.
+      function orderDeleteFlagUnchanged() {
+        return request.resource.data.get('deleted', false) == resource.data.get('deleted', false);
+      }
       allow read: if isAdmin() || isTeam() || (isVendor() && resource.data.channelId == myChannel());
       allow create: if isAdmin() || isTeam();
-      allow update: if isAdmin() || isTeam() || (isVendor() && resource.data.channelId == myChannel());
+      allow update: if isAdmin()
+        || ((isTeam() || (isVendor() && resource.data.channelId == myChannel()))
+            && orderDeleteFlagUnchanged());
       allow delete: if isAdmin();
     }
 
