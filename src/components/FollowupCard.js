@@ -30,7 +30,7 @@ export function FuChip({ stageKey, small }) {
 // Rendered via a PORTAL to <body> so its fixed overlay never resolves against a
 // transformed ancestor card (which otherwise rendered it as a blank screen).
 export function ActionModal({ followup, itemLetter, actor, onClose }) {
-  const users = useUsers();
+  const { data: users } = useUsers();
   const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
   const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
   const [action, setAction] = useState('');
