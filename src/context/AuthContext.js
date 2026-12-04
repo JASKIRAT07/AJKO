@@ -9,7 +9,7 @@ import { enablePush } from '../serviceWorkerRegistration';
 
 const AuthContext = createContext(null);
 
-export const AUTH_BUILD = 'checked-filter-matches-bar-v158';
+export const AUTH_BUILD = 'channels-all-diamond-fields-v159';
 
 export function AuthProvider({ children }) {
   const [fbUser, setFbUser] = useState(null);

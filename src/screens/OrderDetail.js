@@ -84,6 +84,15 @@ export default function OrderDetail() {
     ['Sample taken', order.sampleTaken ? 'Yes' : 'No'],
     ['Due date', order.dueDate ? formatDate(order.dueDate) : '—'],
   ];
+  // Diamond-only specs (Color + the two diamond weights, separate from gold Max
+  // weight). Shown only for diamond orders; empty on older orders → placeholder.
+  if (order.metal === 'Diamond') {
+    specs.push(
+      ['Color', order.diamondColor || '—'],
+      ['Pointer weight', order.pointerWeight || '—'],
+      ['Diamond weight', order.diamondCarat || '—'],
+    );
+  }
 
   return (
     <div className="app-shell">

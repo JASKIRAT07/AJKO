@@ -69,7 +69,7 @@ service cloud.firestore {
     }
 
     match /channels/{cid} {
-      allow read: if isAdmin() || (acctExists() && myUserId() in resource.data.memberIds);
+      allow read: if isAdmin() || isTeam() || (acctExists() && myUserId() in resource.data.memberIds);
       allow create: if isAdmin();
       allow update: if isAdmin() || isTeam() || (acctExists() && myUserId() in resource.data.memberIds);
       allow delete: if isAdmin();

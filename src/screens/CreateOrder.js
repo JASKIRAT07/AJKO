@@ -3,9 +3,9 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../context/AuthContext';
-import { useChannels } from '../hooks/useCollections';
+import { useOrderCreateChannels } from '../hooks/useCollections';
 import {
-  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, purityOptionsForMetal,
+  PURITY_OPTIONS, LOOK_OPTIONS, TYPE_OPTIONS, DIAMOND_COLORS, purityOptionsForMetal,
   whatsappMessage, countdownLabel,
 } from '../utils/format';
 import {
@@ -20,7 +20,7 @@ import { IcBack, IcImage, IcMic } from '../components/Icons';
 
 const blank = {
   storeOrderNo: '', itemName: '', weight: '', purity: '', look: '', type: '',
-  metal: '', diamondCarat: '', size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
+  metal: '', diamondCarat: '', diamondColor: '', pointerWeight: '', size: '', width: '', pieces: '', designDetails: '', extraDetails: '',
   sampleTaken: false, dueDate: '', channelId: '',
 };
 
@@ -31,7 +31,7 @@ export default function CreateOrder() {
   const { profile, isAdmin } = useAuth();
   const nav = useNavigate();
   const [params] = useSearchParams();
-  const { data: channels } = useChannels(profile);
+  const { data: channels } = useOrderCreateChannels(profile);
 
   const [form, setForm] = useState({ ...blank, channelId: params.get('channel') || '' });
   const [appOrderNo, setAppOrderNo] = useState('AO-…');
@@ -96,7 +96,7 @@ export default function CreateOrder() {
       const next = { ...f, metal: v };
       if (f.purity && !opts.includes(f.purity)) next.purity = '';
       if (v === 'Silver') { next.look = ''; next.type = ''; }
-      if (v !== 'Diamond') next.diamondCarat = '';
+      if (v !== 'Diamond') { next.diamondCarat = ''; next.diamondColor = ''; next.pointerWeight = ''; }
       return next;
     });
     setCustomPurity(false);
@@ -227,6 +227,8 @@ export default function CreateOrder() {
         type: form.type,
         metal: form.metal || '',
         diamondCarat: form.diamondCarat || '',
+        diamondColor: form.diamondColor || '',
+        pointerWeight: form.pointerWeight || '',
         size: form.size,
         width: form.width,
         pieces: form.pieces,
@@ -356,9 +358,21 @@ export default function CreateOrder() {
         )}
 
         {isDiamond && (
-          <div className="field"><label>Diamond carat</label>
-            <input className="input" autoComplete="off" type="number" inputMode="decimal" step="0.01" min="0"
-              value={form.diamondCarat} onChange={(e) => set('diamondCarat', e.target.value)} placeholder="e.g. 0.50 ct / 50 pts" /></div>
+          <>
+            <div className="field"><label>Color</label>
+              <select className="select" value={form.diamondColor} onChange={(e) => set('diamondColor', e.target.value)}>
+                <option value="">Select color…</option>
+                {DIAMOND_COLORS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select></div>
+            <div className="row-2">
+              <div className="field"><label>Pointer weight</label>
+                <input className="input" autoComplete="off" type="number" inputMode="decimal" step="0.01" min="0"
+                  value={form.pointerWeight} onChange={(e) => set('pointerWeight', e.target.value)} placeholder="e.g. 30 pts" /></div>
+              <div className="field"><label>Diamond weight</label>
+                <input className="input" autoComplete="off" type="number" inputMode="decimal" step="0.01" min="0"
+                  value={form.diamondCarat} onChange={(e) => set('diamondCarat', e.target.value)} placeholder="e.g. 0.50 ct" /></div>
+            </div>
+          </>
         )}
 
         {!isSilver && (

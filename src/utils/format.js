@@ -110,6 +110,8 @@ export const METAL_OPTIONS = ['Gold', 'Silver', 'Diamond'];
 // above — UNCHANGED. Diamond is limited to 18kt/14kt; Silver has its own single
 // value. These only control WHICH options the form shows, never stored data.
 export const DIAMOND_PURITY_OPTIONS = ['18kt', '14kt'];
+// Diamond gold-tone options (shown only for Diamond orders).
+export const DIAMOND_COLORS = ['Rose gold', 'Yellow', 'White'];
 export const SILVER_PURITY_OPTIONS = ['Silver'];
 export function purityOptionsForMetal(metal) {
   if (metal === 'Diamond') return DIAMOND_PURITY_OPTIONS;

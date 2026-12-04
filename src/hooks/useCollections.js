@@ -96,6 +96,20 @@ export function useChannels(profile) {
   }, [profile?.id, profile?.role]);
 }
 
+// Channels for the ORDER-CREATE picker. Admin + team see EVERY channel, so any
+// channel just added in Members is immediately selectable (the membership-scoped
+// useChannels hid brand-new channels, which have empty memberIds, from team).
+// Vendors stay membership-scoped (they don't create orders) so their reads never
+// hit a channel the rules forbid.
+export function useOrderCreateChannels(profile) {
+  return useLiveQuery(() => {
+    if (!profile) return null;
+    const base = collection(db, 'channels');
+    if (profile.role === 'vendor') return query(base, where('memberIds', 'array-contains', profile.id));
+    return base;
+  }, [profile?.id, profile?.role]);
+}
+
 export function useChannelMessages(channelId) {
   return useLiveQuery(
     () => (channelId ? query(collection(db, 'messages'), where('channelId', '==', channelId)) : null),
