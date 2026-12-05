@@ -715,3 +715,9 @@ Object.assign(exports, require('./tombstone'));
 // each original) + backfillThumbnails (key-gated). Per-file, path-derived; never
 // touches Firestore order docs. Replaces the deprecated Resize-Images extension.
 Object.assign(exports, require('./thumbnails'));
+
+// ---- 12. Server-side PDF reports — isolated module --------------------------
+// Registers generateReportNow ONLY (key-gated manual preview). Builds the SAME
+// two PDFs the client does (daily critical + STCH vendor-safe) from live data,
+// read-only. No scheduling, no sending. Touches no existing function or data.
+Object.assign(exports, require('./reportPdf'));

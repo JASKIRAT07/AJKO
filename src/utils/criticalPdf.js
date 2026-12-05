@@ -1,59 +1,232 @@
-import { criticalSegments, fuStage } from './followups';
+import {
+  criticalSegments, fuStage, istDayIndex, OVERDUE_WINDOW_DAYS, DUE_SOON_WINDOW_DAYS,
+} from './followups';
 import { formatDate } from './format';
 import { thumbUrl } from './upload';
 
-// Shared definition so the on-screen report and the PDF are identical.
-export const SECTIONS = [
-  { key: 'overdue', label: 'Overdue (<= 10 days)', emoji: '⚠️' },
-  { key: 'due_today', label: 'Due today', emoji: '📅' },
-  { key: 'due_soon', label: 'Due in next 3 days', emoji: '🔜' },
-  { key: 'urgent', label: 'Urgent', emoji: '⭐' },
-];
-const PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
+// ===========================================================================
+// Shared report model — used by BOTH the on-screen preview (CriticalReport.js),
+// the client PDF (below) and the SERVER PDF (functions/reportPdf.js), so all
+// three are identical. Two variants:
+//   • 'daily' — full internal critical report (warm theme, vendor grouping,
+//     last-2 history, AO numbers, metal·colour chip).
+//   • 'stch'  — vendor-safe report for one vendor (default STCH): ONLY that
+//     vendor's open/pending orders, metal·colour·specs chip, actual stage, due.
+//     HIDES history, assignee, AO number and anything past Shop ready.
+// Reports READ orders/followups only — they never write.
+// ===========================================================================
 
-// Group the daily-critical orders into ONE section each (highest priority), so
-// nothing is listed twice. Soonest-due first within a section.
-export function groupCritical(followups = []) {
-  const now = new Date();
-  const g = { overdue: [], due_today: [], due_soon: [], urgent: [] };
-  followups.forEach((f) => {
-    if (f.atRest) return; // on hold / PK / future-scheduled → off the list, like the UI
-    const segs = criticalSegments(f, now);
-    const seg = PRIORITY.find((p) => segs.includes(p));
-    if (seg) g[seg].push(f);
-  });
-  const byDue = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
-  Object.values(g).forEach((arr) => arr.sort(byDue));
-  g.total = SECTIONS.reduce((n, s) => n + g[s.key].length, 0);
-  return g;
+// Daily sections (one bucket per order — highest priority wins, nothing twice).
+export const DAILY_SECTIONS = [
+  { key: 'overdue', label: 'Overdue', emoji: '⚠️', color: '#C0392B' },
+  { key: 'due_today', label: 'Due today', emoji: '📅', color: '#B7791F' },
+  { key: 'due_soon', label: `Due in ${DUE_SOON_WINDOW_DAYS} days`, emoji: '🔜', color: '#1B6FB3' },
+  { key: 'urgent', label: 'Urgent', emoji: '⭐', color: '#8A4FD6' },
+];
+const DAILY_PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
+
+// STCH (vendor-safe) stages that may be shown — open/pending only, nothing past
+// Shop ready, and never a tracker-only status (PK / On hold / Cancelled).
+const VENDOR_OPEN_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready'];
+
+// ---- small display helpers ------------------------------------------------
+export function dueDaysInfo(dueMs, now = new Date()) {
+  if (typeof dueMs !== 'number') return { overdue: false, days: null };
+  const diff = istDayIndex(dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
+  return { overdue: diff < 0, days: diff };
+}
+// Short due label for the card's top-right block. 'stch' says "late", daily "overdue".
+export function dueLabel(dueMs, variant = 'daily', now = new Date()) {
+  const { overdue, days } = dueDaysInfo(dueMs, now);
+  if (days == null) return '';
+  if (overdue) return `${-days}d ${variant === 'stch' ? 'late' : 'overdue'}`;
+  if (days === 0) return 'today';
+  return `${days}d left`;
 }
 
-// ---- PDF ------------------------------------------------------------------
+// metal (+ gold-tone colour for Diamond, lower-cased). Prefers the live order doc.
+export function metalColorText(od, item) {
+  const metal = (od && od.metal) || (item && item.metal) || '';
+  const color = od && od.metal === 'Diamond' ? (od.diamondColor || '') : '';
+  return [metal, color.toLowerCase()].filter(Boolean).join(' · ');
+}
+// Vendor-facing making spec — purity, carat/pointer (Diamond) or weight, size…
+export function specsText(od) {
+  if (!od) return '';
+  const p = [];
+  if (od.purity) p.push(String(od.purity));
+  if (od.metal === 'Diamond') {
+    if (od.diamondCarat) p.push(`${od.diamondCarat}ct`);
+    if (od.pointerWeight) p.push(`${od.pointerWeight}pt`);
+  } else if (od.weight) p.push(`${od.weight}g`);
+  if (od.size) p.push(`size ${od.size}`);
+  if (od.width) p.push(`w ${od.width}`);
+  if (od.pieces) p.push(`×${od.pieces}`);
+  return p.join(' · ');
+}
 
-// Cache fetched thumbnails as data URLs (per session) so re-opening is instant.
+// Last 2 real history steps (newest first). Daily report only.
+const ACTION_EMOJI = { Called: '📞', Messaged: '💬' };
+// Stage-change entries contain a Unicode arrow "→" which the PDF core font can't
+// draw (it renders as "!'" garbage and corrupts the whole line). Normalise every
+// arrow to a PDF-safe ASCII "->" at the data layer, so screen + both PDFs match.
+export const cleanArrows = (s) => String(s || '').replace(/\s*(?:→|⟶|➔|➜|⇒|=>)\s*/g, ' -> ');
+export function last2History(f) {
+  return (f.history || [])
+    .filter((h) => h && (h.action || h.result || h.stageChange))
+    .slice()
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+    .slice(0, 2)
+    .map((h) => ({
+      who: h.byName || h.by || '—',
+      date: h.timestamp ? formatDate(h.timestamp) : '',
+      result: cleanArrows(String(h.result || '').trim() || h.action || h.stageChange || ''),
+      emoji: ACTION_EMOJI[h.action] || '📝',
+    }));
+}
+
+// Representative vendor for a (possibly multi-item) order card.
+export function vendorOf(f) {
+  const items = f.activeItems || [];
+  const rep = items.find((it) => it.stage === f.repStage && it.supplierCode);
+  if (rep) return rep.supplierCode;
+  const any = items.find((it) => it.supplierCode);
+  return any ? any.supplierCode : 'No vendor';
+}
+
+function imgOrderIdFor(items, images) {
+  const hit = (items || []).find((it) => it.orderId && images && images[it.orderId]);
+  return hit ? hit.orderId : null;
+}
+
+// One daily card = one follow-up order (card is order-level).
+function dailyCard(f, orders, images) {
+  const items = f.activeItems || [];
+  let firstOd = null;
+  for (const it of items) { if (it.orderId && orders[it.orderId]) { firstOd = orders[it.orderId]; break; } }
+  const st = fuStage(f.repStage);
+  return {
+    key: f.id,
+    number: f.jewelCamNumber || f.id,
+    name: items.map((it) => it.name).filter(Boolean).join(', ') || '—',
+    ao: items.map((it) => it.appOrderNo).filter(Boolean).join(' · '),
+    vendor: vendorOf(f),
+    urgent: !!f.urgent,
+    stageLabel: st.label,
+    stageColor: st.color,
+    chip: metalColorText(firstOd, items[0]),
+    dueMs: f.dueMs,
+    history: last2History(f),
+    imgOrderId: imgOrderIdFor(items, images),
+  };
+}
+
+// One STCH card = one STCH item (item-level, vendor-safe). Built from scratch
+// with ONLY vendor-safe fields — no history, no assignee, no AO, no notes.
+function vendorCard(f, item, orders, images) {
+  const od = item.orderId ? orders[item.orderId] : null;
+  const st = fuStage(item.stage);
+  const chip = [metalColorText(od, item), specsText(od)].filter(Boolean).join(' · ');
+  return {
+    key: `${f.id}_${item.letter}`,
+    number: f.jewelCamNumber || f.id,
+    name: item.name || '—',
+    ao: '',
+    vendor: item.supplierCode || '',
+    urgent: false,
+    stageLabel: st.label,
+    stageColor: st.color,
+    chip,
+    dueMs: typeof item.dueDate === 'number' ? item.dueDate : f.dueMs,
+    history: [],
+    imgOrderId: (item.orderId && images && images[item.orderId]) ? item.orderId : null,
+  };
+}
+
+// Build the grouped model for a report.
+export function groupReport(followups = [], {
+  orders = {}, images = {}, variant = 'daily', vendor = 'STCH', now = new Date(),
+} = {}) {
+  const byDue = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
+
+  if (variant === 'stch') {
+    const rows = [];
+    (followups || []).forEach((f) => {
+      if (f.removed) return;
+      (f.activeItems || []).forEach((it) => {
+        if (it.supplierCode !== vendor) return;
+        if (!VENDOR_OPEN_STAGES.includes(it.stage)) return;
+        rows.push(vendorCard(f, it, orders, images));
+      });
+    });
+    const late = []; const soon = [];
+    rows.forEach((r) => { (dueDaysInfo(r.dueMs, now).overdue ? late : soon).push(r); });
+    late.sort(byDue); soon.sort(byDue);
+    const sections = [
+      { key: 'late', label: 'Late', emoji: '⚠️', color: '#C0392B', count: late.length, rows: late },
+      { key: 'due_soon', label: 'Due soon', emoji: '📅', color: '#B7791F', count: soon.length, rows: soon },
+    ].filter((s) => s.rows.length);
+    return {
+      variant, vendor, sections, total: rows.length, counts: { late: late.length, due_soon: soon.length },
+    };
+  }
+
+  const g = {
+    overdue: [], due_today: [], due_soon: [], urgent: [],
+  };
+  (followups || []).forEach((f) => {
+    if (f.atRest || f.removed || f.closed) return;
+    // STCH orders live ONLY in the separate STCH report — never the daily one.
+    if (vendorOf(f) === 'STCH') return;
+    const segs = criticalSegments(f, now);
+    const seg = DAILY_PRIORITY.find((p) => segs.includes(p));
+    if (seg) g[seg].push(dailyCard(f, orders, images));
+  });
+  const sections = DAILY_SECTIONS.map((s) => {
+    const cards = g[s.key];
+    if (!cards.length) return null;
+    const vmap = {};
+    cards.forEach((c) => { (vmap[c.vendor] = vmap[c.vendor] || []).push(c); });
+    const vendors = Object.keys(vmap)
+      .sort((a, b) => a.localeCompare(b))
+      .map((v) => ({ vendor: v, rows: vmap[v].sort(byDue) }));
+    return {
+      key: s.key, label: s.label, emoji: s.emoji, color: s.color, count: cards.length, vendors,
+    };
+  }).filter(Boolean);
+  const counts = {
+    overdue: g.overdue.length, due_today: g.due_today.length, due_soon: g.due_soon.length, urgent: g.urgent.length,
+  };
+  return {
+    variant, sections, total: sections.reduce((n, s) => n + s.count, 0), counts,
+  };
+}
+
+export const WINDOW_NOTE = `overdue ≤${OVERDUE_WINDOW_DAYS}d · due today · due in ${DUE_SOON_WINDOW_DAYS}d · urgent`;
+
+// ===========================================================================
+// PDF ----------------------------------------------------------------------
+// Warm, print-ready, continuous flow (no page-per-segment). Doubled images.
+// ===========================================================================
+
 const imgCache = new Map();
-
 const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   const r = new FileReader();
   r.onload = () => resolve(r.result);
   r.onerror = reject;
   r.readAsDataURL(blob);
 });
-
-// Re-encode any image (png/webp/jpeg) to a SQUARE, card-size JPEG (cover-crop) so
-// jsPDF always accepts it and the PDF grid stays tidy. Source is a same-origin
-// data URL, so the canvas is never tainted.
 const reencodeJpeg = (dataUrl) => new Promise((resolve, reject) => {
   const img = new Image();
   img.onload = () => {
     try {
-      const S = 360; // output square px (card size, sharp when printed)
+      const S = 360;
       const c = document.createElement('canvas');
       c.width = S; c.height = S;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S); // flatten transparency
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
       const iw = img.width || S; const ih = img.height || S;
-      const side = Math.min(iw, ih);           // cover-crop: take the center square
+      const side = Math.min(iw, ih);
       const sx = (iw - side) / 2; const sy = (ih - side) / 2;
       ctx.drawImage(img, sx, sy, side, side, 0, 0, S, S);
       resolve(c.toDataURL('image/jpeg', 0.85));
@@ -62,16 +235,11 @@ const reencodeJpeg = (dataUrl) => new Promise((resolve, reject) => {
   img.onerror = reject;
   img.src = dataUrl;
 });
-
 function fetchImg(url) {
   if (imgCache.has(url)) return Promise.resolve(imgCache.get(url));
   return (async () => {
     let out = null;
-    // Fetch the ORIGINAL image URL (card size) — the same URL the order-share
-    // uses, which has working CORS. The 'sm' thumbnail variant was often
-    // CORS-blocked / ungenerated, so images came out blank. Re-encode to a
-    // card-size JPEG via canvas so jsPDF always accepts it.
-    const candidates = [url]; // original (card-size) first — proven CORS-OK
+    const candidates = [url];
     try { const s = await thumbUrl(url, 'md').catch(() => null); if (s && s !== url) candidates.push(s); } catch (e) { /* ignore */ }
     for (const src of candidates) {
       try {
@@ -81,7 +249,7 @@ function fetchImg(url) {
         const raw = await blobToDataUrl(blob);
         out = await reencodeJpeg(raw).catch(() => null);
         if (out) break;
-      } catch (e) { /* try next candidate */ }
+      } catch (e) { /* try next */ }
     }
     imgCache.set(url, out);
     return out;
@@ -93,120 +261,206 @@ const hex = (h, d) => {
   return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : (d || [60, 60, 60]);
 };
 
-// Build the Critical-orders PDF. onProgress(pct 0..100) drives the loading bar.
-export async function buildCriticalPdf(followups, images = {}, onProgress = () => {}) {
+// Draw one warm order card (matches the HTML mockups). Returns height in mm.
+function drawCard(doc, c, x, y, w, dataUrls, images, variant) {
+  const imgW = 26; // doubled thumbnail
+  const bodyX = x + 5 + imgW + 5;
+  const bodyRight = x + w - 5;
+  const rowH = variant === 'daily' ? (c.history.length ? 42 : 32) : 32;
+
+  const [sr, sg, sb] = hex(c.stageColor, [120, 120, 120]);
+  // Card: warm bg + hairline border + 1.6mm left stage bar.
+  doc.setFillColor(255, 253, 252);
+  doc.setDrawColor(240, 227, 221); doc.setLineWidth(0.3);
+  doc.roundedRect(x, y, w, rowH, 2.6, 2.6, 'FD');
+  doc.setFillColor(sr, sg, sb);
+  doc.rect(x, y + 1.4, 1.6, rowH - 2.8, 'F');
+
+  // Image.
+  const ix = x + 5; const iy = y + 5;
+  const du = c.imgOrderId && images[c.imgOrderId] ? dataUrls.get(images[c.imgOrderId]) : null;
+  if (du) {
+    try { doc.addImage(du, 'JPEG', ix, iy, imgW, imgW); } catch (e) { /* skip */ }
+  } else {
+    doc.setDrawColor(224, 219, 214); doc.setLineWidth(0.3); doc.roundedRect(ix, iy, imgW, imgW, 1.5, 1.5);
+    doc.setFontSize(6.5); doc.setTextColor(170, 162, 155); doc.text('no image', ix + imgW / 2, iy + imgW / 2, { align: 'center' });
+  }
+
+  // Top-right DUE block.
+  const { overdue } = dueDaysInfo(c.dueMs);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5); doc.setTextColor(170, 170, 170);
+  doc.text('DUE', bodyRight, y + 5, { align: 'right' });
+  doc.setFontSize(12); doc.setTextColor(51, 51, 51);
+  doc.text(typeof c.dueMs === 'number' ? formatDate(c.dueMs) : '—', bodyRight, y + 10, { align: 'right' });
+  const dl = dueLabel(c.dueMs, variant);
+  if (dl) {
+    doc.setFontSize(8.5); if (overdue) doc.setTextColor(192, 57, 43); else doc.setTextColor(120, 120, 120);
+    doc.text(dl, bodyRight, y + 14, { align: 'right' });
+  }
+
+  const textW = bodyRight - bodyX - 24; // leave room for the DUE column
+  // Line 1: number (blue) · item name.
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(47, 127, 228);
+  doc.text(String(c.number), bodyX, y + 6.5);
+  const numW = doc.getTextWidth(String(c.number));
+  doc.setTextColor(51, 51, 51); doc.setFontSize(10.5);
+  const nm = doc.splitTextToSize(`· ${c.name}`, textW - numW - 2)[0] || '';
+  doc.text(nm, bodyX + numW + 2, y + 6.5);
+
+  // Line 2: [daily] vendor (bold) · AO · ; then metal chip. [stch] just the chip.
+  let lx = bodyX; const ly = y + 13;
+  if (variant === 'daily') {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(198, 90, 46);
+    doc.text(c.vendor === 'No vendor' ? '—' : c.vendor, lx, ly); lx += doc.getTextWidth(c.vendor === 'No vendor' ? '—' : c.vendor) + 3;
+    if (c.ao) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(153, 153, 153);
+      const ao = `· ${c.ao} ·`;
+      doc.text(ao, lx, ly); lx += doc.getTextWidth(ao) + 3;
+    }
+  }
+  // metal/spec chip (amber).
+  if (c.chip) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+    const cw = doc.getTextWidth(c.chip) + 6;
+    if (lx + cw > bodyRight) lx = bodyX;
+    doc.setFillColor(251, 240, 216); doc.setDrawColor(251, 240, 216);
+    doc.roundedRect(lx, ly - 3.4, cw, 5, 1.2, 1.2, 'F');
+    doc.setTextColor(154, 123, 26); doc.text(c.chip, lx + 3, ly);
+  }
+
+  // Line 3: stage chip.
+  const stY = y + 20;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+  const stw = doc.getTextWidth(c.stageLabel) + 7;
+  doc.setFillColor(sr, sg, sb); doc.roundedRect(bodyX, stY - 3.6, stw, 5.2, 2.2, 2.2, 'F');
+  doc.setTextColor(255, 255, 255); doc.text(c.stageLabel, bodyX + 3.5, stY);
+  if (variant === 'daily' && c.urgent) {
+    doc.setFontSize(8); doc.setTextColor(180, 83, 9);
+    doc.text('* URGENT', bodyX + stw + 3, stY);
+  }
+
+  // Line 4+ (daily only): last 2 history steps.
+  if (variant === 'daily' && c.history.length) {
+    doc.setDrawColor(238, 238, 238); doc.setLineWidth(0.2);
+    doc.line(bodyX, y + 25, bodyRight, y + 25);
+    let hy = y + 29;
+    c.history.forEach((h) => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(60, 60, 60);
+      doc.text(h.who, bodyX, hy);
+      const ww = doc.getTextWidth(h.who);
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 110, 110);
+      const rest = ` · ${h.date}${h.result ? ` - "${h.result}"` : ''}`;
+      doc.text(doc.splitTextToSize(rest, bodyRight - bodyX - ww)[0], bodyX + ww, hy);
+      hy += 4;
+    });
+  }
+  return rowH;
+}
+
+export async function buildReportPdf(followups, images = {}, orders = {}, {
+  variant = 'daily', vendor = 'STCH', onProgress = () => {},
+} = {}) {
   onProgress(5);
-  const g = groupCritical(followups);
-
-  // Collect the first image of each order and pre-fetch them all (the slow part).
-  const rows = [];
-  SECTIONS.forEach((s) => g[s.key].forEach((f) => rows.push({ seg: s.key, f })));
-  const thumbTargets = rows.map(({ f }) => {
-    const it = (f.activeItems || []).find((x) => x.orderId && images[x.orderId]);
-    return it ? images[it.orderId] : null;
+  const model = groupReport(followups, {
+    orders, images, variant, vendor,
   });
-  const uniqueUrls = [...new Set(thumbTargets.filter(Boolean))];
 
+  const urls = new Set();
+  model.sections.forEach((s) => {
+    const rows = variant === 'stch' ? s.rows : s.vendors.flatMap((v) => v.rows);
+    rows.forEach((c) => { if (c.imgOrderId && images[c.imgOrderId]) urls.add(images[c.imgOrderId]); });
+  });
+  const uniq = [...urls];
   let done = 0;
   const dataUrls = new Map();
-  await Promise.all(uniqueUrls.map(async (u) => {
+  await Promise.all(uniq.map(async (u) => {
     dataUrls.set(u, await fetchImg(u));
     done += 1;
-    onProgress(5 + Math.round((done / Math.max(1, uniqueUrls.length)) * 75)); // 5 -> 80
+    onProgress(5 + Math.round((done / Math.max(1, uniq.length)) * 75));
   }));
 
   onProgress(82);
-  const { jsPDF } = await import('jspdf'); // lazy — keeps the main bundle light
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const PW = 210; const PH = 297; const M = 14; // generous A4 margins, nothing cut off
-  const RIGHT = PW - M;
-  const BOTTOM = PH - 16; // leave room for the footer
+  const PW = 210; const PH = 297; const M = 12;
+  const RIGHT = PW - M; const BOTTOM = PH - 14; const CW = PW - 2 * M;
   let y = M;
 
   const now = new Date();
-  const stamp = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const dateStr = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+  const timeStr = now.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
 
-  // ---- Header (first page) ----
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.setTextColor(28, 25, 23);
-  doc.text('Critical Orders', M, y + 4); y += 9;
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(120, 113, 108);
-  doc.text(`${stamp} IST   -   ${g.total} order${g.total === 1 ? '' : 's'}   -   overdue <=10d / due today / due in 3d / urgent`, M, y); y += 3;
-  doc.setDrawColor(28, 25, 23); doc.setLineWidth(0.6); doc.line(M, y, RIGHT, y); y += 7;
+  // ---- Warm header band ----
+  const headH = 26;
+  doc.setFillColor(255, 233, 217);
+  doc.setDrawColor(253, 210, 180); doc.setLineWidth(0.4);
+  doc.roundedRect(M, y, CW, headH, 3, 3, 'FD');
+  doc.setFont('helvetica', 'bold'); doc.setTextColor(198, 90, 46);
+  doc.setFontSize(variant === 'stch' ? 18 : 16);
+  doc.text(variant === 'stch' ? `${vendor} - Pending Orders` : 'Critical Orders', M + 5, y + 8.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(170, 102, 102);
+  doc.text(variant === 'stch' ? 'Arjun Jewellers' : "Arjun Jewellers - today's priorities", M + 5, y + 13.5);
+  // date / time (right)
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(170, 102, 102);
+  doc.text(dateStr, RIGHT - 3, y + 8, { align: 'right' });
+  if (variant !== 'stch') doc.text(timeStr, RIGHT - 3, y + 12.5, { align: 'right' });
 
-  if (!g.total) {
+  // Count pills.
+  const pills = variant === 'stch'
+    ? [['⚠ Late', model.counts.late, [192, 57, 43]], ['📅 Soon', model.counts.due_soon, [183, 121, 31]], ['📦 Total', model.total, [27, 111, 179]]]
+    : [['⚠ Overdue', model.counts.overdue, [192, 57, 43]], ['📅 Today', model.counts.due_today, [183, 121, 31]], [`🔜 ${DUE_SOON_WINDOW_DAYS} days`, model.counts.due_soon, [27, 111, 179]], ['⭐ Urgent', model.counts.urgent, [138, 79, 214]]];
+  let px = M + 5; const py = y + headH - 5;
+  doc.setFontSize(8);
+  pills.forEach(([lab, n, col]) => {
+    const t = `${lab.replace(/^[^ ]+ /, '')} ${n}`; // drop emoji (core font can't draw it)
+    const pw = doc.getTextWidth(t) + 7;
+    doc.setFillColor(255, 255, 255); doc.setDrawColor(245, 220, 200); doc.setLineWidth(0.3);
+    doc.roundedRect(px, py - 3.6, pw, 5.4, 2.4, 2.4, 'FD');
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(...col);
+    doc.text(t, px + 3.5, py);
+    px += pw + 4;
+  });
+  y += headH + 7;
+
+  if (!model.total) {
     doc.setFontSize(12); doc.setTextColor(120, 113, 108);
-    doc.text('Nothing critical or urgent right now.', M, y + 6);
+    doc.text(variant === 'stch' ? `No open ${vendor} orders right now.` : 'Nothing critical or urgent right now.', M, y + 6);
   }
 
-  // Continuous flow — a new page is started ONLY when the current one is full,
-  // never per segment. Segment headers flow inline to save paper.
   const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = M; } };
 
-  SECTIONS.forEach((s) => {
-    const list = g[s.key];
-    if (!list.length) return;
-    ensure(13 + 30); // keep a header with at least its first row
-    // Inline section header bar
-    doc.setFillColor(244, 242, 239); doc.rect(M, y, PW - 2 * M, 8.5, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(28, 25, 23);
-    doc.text(`${s.label}   (${list.length})`, M + 3, y + 5.8); // no emoji: core fonts can't draw them
-    y += 12;
+  model.sections.forEach((s) => {
+    const sectionRows = variant === 'stch' ? [{ vendor: null, rows: s.rows }] : s.vendors;
+    ensure(10 + 40);
+    // Plain, coloured section heading (no filled bar): "OVERDUE · 3".
+    const [cr, cg, cb] = hex(s.color, [192, 57, 43]);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(cr, cg, cb);
+    doc.text(`${s.label.toUpperCase()}  ·  ${s.count}`, M, y + 4);
+    y += 9;
 
-    list.forEach((f) => {
-      const rowH = 30; // card-size row
-      const imgW = 26;
-      ensure(rowH);
-      const x0 = M;
-      // Card-size image (cover-cropped square), or a light placeholder box.
-      const it = (f.activeItems || []).find((x) => x.orderId && images[x.orderId]);
-      const du = it ? dataUrls.get(images[it.orderId]) : null;
-      if (du) {
-        try { doc.addImage(du, 'JPEG', x0, y, imgW, imgW); } catch (e) { /* skip bad image */ }
-      } else {
-        doc.setDrawColor(220, 215, 210); doc.setLineWidth(0.3); doc.rect(x0, y, imgW, imgW);
-        doc.setFontSize(7); doc.setTextColor(170, 162, 155); doc.text('no image', x0 + imgW / 2, y + imgW / 2, { align: 'center' });
+    sectionRows.forEach((grp) => {
+      if (grp.vendor) {
+        ensure(7 + 36);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(150, 150, 150);
+        doc.text(String(grp.vendor).toUpperCase(), M + 1, y + 3.5);
+        y += 6;
       }
-      const tx = x0 + imgW + 6;
-      const tw = RIGHT - tx;
-      // Line 1: Jewelkam number + urgent marker; stage right-aligned.
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(28, 25, 23);
-      doc.text(`Jewelkam ${f.jewelCamNumber}`, tx, y + 5);
-      if (f.urgent) {
-        const lx = tx + doc.getTextWidth(`Jewelkam ${f.jewelCamNumber}`) + 4;
-        doc.setFontSize(9); doc.setTextColor(180, 83, 9); doc.text('* URGENT', lx, y + 5);
-      }
-      const st = fuStage(f.repStage); const [r, gg, b] = hex(st.color);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(r, gg, b);
-      doc.text(st.label, RIGHT, y + 5, { align: 'right' });
-      // Line 2: item name(s)
-      const names = (f.activeItems || []).map((x) => x.name).filter(Boolean).join(', ') || '-';
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(40, 37, 34);
-      doc.text(doc.splitTextToSize(names, tw)[0] || '-', tx, y + 12);
-      // Line 3: AO number / supplier
-      const det = (f.activeItems || [])
-        .map((x) => [x.appOrderNo, x.supplierCode].filter(Boolean).join(' / '))
-        .filter(Boolean).join('     ');
-      doc.setFontSize(9); doc.setTextColor(90, 84, 79);
-      doc.text(doc.splitTextToSize(det || '-', tw)[0], tx, y + 18);
-      // Line 4: Due date + nickname
-      const due = `Due: ${typeof f.dueMs === 'number' ? formatDate(f.dueMs) : '-'}`;
-      const nick = f.nickname ? `     "${f.nickname}"` : '';
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(120, 113, 108);
-      doc.text(doc.splitTextToSize(`${due}${nick}`, tw)[0], tx, y + 24);
-      // Row divider
-      doc.setDrawColor(235, 232, 229); doc.setLineWidth(0.2); doc.line(x0, y + rowH - 2, RIGHT, y + rowH - 2);
-      y += rowH;
+      grp.rows.forEach((c) => {
+        const h = variant === 'daily' ? (c.history.length ? 42 : 32) : 32;
+        ensure(h + 3);
+        drawCard(doc, c, M, y, CW, dataUrls, images, variant);
+        y += h + 3;
+      });
     });
-    y += 3;
+    y += 2;
   });
 
-  // ---- Footer on every page: title (left) + page X of Y (right) ----
   const pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p += 1) {
     doc.setPage(p);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(150, 143, 137);
-    doc.text('AJKO - Critical Orders', M, PH - 8);
-    doc.text(`Page ${p} of ${pages}`, RIGHT, PH - 8, { align: 'right' });
+    doc.text(variant === 'stch' ? `AJKO - ${vendor} Report` : 'AJKO - Critical Orders', M, PH - 7);
+    doc.text(`Page ${p} of ${pages}`, RIGHT, PH - 7, { align: 'right' });
   }
 
   onProgress(100);

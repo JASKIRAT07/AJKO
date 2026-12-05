@@ -117,19 +117,32 @@ export default function Followups() {
   const [showRange, setShowRange] = useState(false);
   const [showBulk, setShowBulk] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [showStch, setShowStch] = useState(false); // vendor-safe STCH report
+  const [reportsMenu, setReportsMenu] = useState(false); // "Reports" dropdown
   // Daily-check work-mode toggle (work the day's critical + urgent list). Doesn't
   // auto-lock filters. `daySegment` drills into one segment within that list.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
   const [daySegment, setDaySegment] = useState(s0.daySegment || 'all'); // all|overdue|due_today|due_soon|urgent
+  const [dayVendor, setDayVendor] = useState(s0.dayVendor || ''); // vendor layer inside the daily list ('' = all)
   const [hasNote, setHasNote] = useState(!!s0.hasNote); // only orders with a diary note
 
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, hasNote,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, hasNote,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, hasNote]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, hasNote]);
+
+  // Reset EVERY active tracker filter to its default in one tap (Clear filters).
+  // Leaves the Daily work-mode toggle and List/Map/Notes/Tasks mode as they are.
+  const filtersActive = view !== 'all' || !!stageKey || !!search.trim() || sort !== 'latest'
+    || urgentOnly || !!vendorFilter || !!metalFilter || hasNote || daySegment !== 'all' || !!dayVendor;
+  const clearFilters = () => {
+    setView('all'); setStageKey(''); setSearch(''); setSort('latest');
+    setUrgentOnly(false); setVendorFilter(''); setMetalFilter(''); setHasNote(false);
+    setDaySegment('all'); setDayVendor('');
+  };
 
   // Vendor filter list = ONLY official certified vendors (channel codes from
   // Members — the same source the Home channel search uses), limited to those
@@ -210,6 +223,22 @@ export default function Followups() {
     return c;
   }, [dailyData]);
 
+  // Vendor layer for the daily list — ONLY official vendor codes that actually
+  // have an order in today's daily pool (so you can work one vendor at a time).
+  const dayVendors = useMemo(() => {
+    const official = new Set(channels.map((c) => c.code).filter(Boolean));
+    const counts = {};
+    activeFollowups.forEach((f) => {
+      if (!dailyData.segsById.has(f.id)) return;
+      const seen = new Set();
+      (f.activeItems || []).forEach((it) => {
+        const code = it.supplierCode;
+        if (code && official.has(code) && !seen.has(code)) { seen.add(code); counts[code] = (counts[code] || 0) + 1; }
+      });
+    });
+    return Object.keys(counts).sort((a, b) => a.localeCompare(b)).map((code) => ({ code, n: counts[code] }));
+  }, [channels, activeFollowups, dailyData]);
+
   // AJKO order id → its first image URL (for small item thumbnails on cards).
   // Derived from the orders snapshot; never stored on the tracker item.
   const imagesByOrderId = useMemo(() => {
@@ -218,6 +247,20 @@ export default function Followups() {
       const im = (o.images || [])[0];
       const u = typeof im === 'string' ? im : (im && im.url);
       if (u) m[o.id] = u;
+    });
+    return m;
+  }, [rawOrders]);
+
+  // AJKO order id → its spec fields (metal/colour/purity/weight/size…) for the
+  // printable reports' metal+colour and vendor spec chips. Read-only snapshot.
+  const orderDetailsById = useMemo(() => {
+    const m = {};
+    (rawOrders || []).forEach((o) => {
+      m[o.id] = {
+        metal: o.metal || '', diamondColor: o.diamondColor || '', purity: o.purity || '',
+        weight: o.weight || '', size: o.size || '', width: o.width || '', pieces: o.pieces || '',
+        pointerWeight: o.pointerWeight || '', diamondCarat: o.diamondCarat || '', look: o.look || '',
+      };
     });
     return m;
   }, [rawOrders]);
@@ -289,6 +332,8 @@ export default function Followups() {
     if (todayMode) {
       out = out.filter((f) => todayReasons.has(f.id));
       if (daySegment !== 'all') out = out.filter((f) => (dailyData.segsById.get(f.id) || []).includes(daySegment));
+      // Vendor layer — work one vendor at a time within the daily list.
+      if (dayVendor) out = out.filter((f) => (f.activeItems || []).some((it) => it.supplierCode === dayVendor));
     }
     if (hasNote) out = out.filter((f) => Object.keys(f.notesByLetter || {}).length > 0);
     if (urgentOnly) out = out.filter((f) => f.urgent);
@@ -343,7 +388,7 @@ export default function Followups() {
       }
       : base;
     return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dailyData, todayReasons, hasNote]);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, dailyData, todayReasons, hasNote]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -401,9 +446,24 @@ export default function Followups() {
               ⇅ Bulk
             </button>
           )}
-          <button type="button" className="btn btn-ghost fu-action-btn" onClick={() => setShowReport(true)} title="Printable critical + urgent report">
-            🖨️ Report
-          </button>
+          <div className="fu-reports-wrap">
+            <button type="button" className="btn btn-ghost fu-action-btn" aria-haspopup="menu" aria-expanded={reportsMenu} onClick={() => setReportsMenu((v) => !v)} title="Printable reports">
+              🖨️ Reports ▾
+            </button>
+            {reportsMenu && (
+              <>
+                <div className="fu-reports-backdrop" onClick={() => setReportsMenu(false)} />
+                <div className="fu-reports-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setReportsMenu(false); setShowReport(true); }}>
+                    🖨️ Daily Report
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setReportsMenu(false); setShowStch(true); }}>
+                    💎 STCH Report
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Stage-count boxes — every possible stage, at a glance */}
@@ -435,7 +495,7 @@ export default function Followups() {
             type="button"
             className={`today-toggle ${todayMode ? 'on' : ''}`}
             title="Work the day's critical + urgent list"
-            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) { setMode('list'); setDaySegment('all'); } }}
+            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) { setMode('list'); setDaySegment('all'); setDayVendor(''); } }}
           >
             {todayMode ? '✓ Daily on' : `🎯 Daily${todayStats.total ? ` · ${todayStats.total}` : ''}`}
           </button>
@@ -474,6 +534,21 @@ export default function Followups() {
           </div>
         )}
 
+        {/* Daily vendor layer — work one vendor at a time (only vendors that
+            have an order in the daily list). Segment sub-sections stay above. */}
+        {todayMode && dayVendors.length > 0 && (
+          <div className="day-seg-row day-vendor-row">
+            <button type="button" className={`day-seg ${!dayVendor ? 'on' : ''}`} onClick={() => setDayVendor('')}>
+              👥 All vendors · {segmentCounts.all}
+            </button>
+            {dayVendors.map(({ code, n }) => (
+              <button key={code} type="button" className={`day-seg ${dayVendor === code ? 'on' : ''}`} onClick={() => setDayVendor(dayVendor === code ? '' : code)}>
+                {code} · {n}
+              </button>
+            ))}
+          </div>
+        )}
+
         {mode === 'map' ? (
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
         ) : mode === 'notes' ? (
@@ -484,6 +559,18 @@ export default function Followups() {
           <>
             {/* Filter area */}
             <div className="fu-filters">
+              {/* One-tap reset of every active filter back to default. */}
+              <div className="fu-clear-row">
+                <button
+                  type="button"
+                  className="fu-clear-btn"
+                  onClick={clearFilters}
+                  disabled={!filtersActive}
+                  title="Reset every filter to default"
+                >
+                  ✕ Clear filters
+                </button>
+              </div>
               {/* Check status */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Check status</div>
@@ -600,7 +687,8 @@ export default function Followups() {
           deleted/tombstoned number counts as "already handled", never to-open. */}
       {showRange && <RangePopup allDocs={rawFollowups} assignee={defaultAssignee} actor={{ ...profile, isAdmin }} log={(configDoc && configDoc.lastJewelCamLog) || []} onClose={() => setShowRange(false)} />}
       {showBulk && <BulkStageModal followups={activeFollowups} actor={{ ...profile, isAdmin }} onClose={() => setShowBulk(false)} />}
-      {showReport && <CriticalReport followups={activeFollowups} images={imagesByOrderId} onClose={() => setShowReport(false)} />}
+      {showReport && <CriticalReport followups={activeFollowups} images={imagesByOrderId} orders={orderDetailsById} variant="daily" onClose={() => setShowReport(false)} />}
+      {showStch && <CriticalReport followups={activeFollowups} images={imagesByOrderId} orders={orderDetailsById} variant="stch" vendor="STCH" onClose={() => setShowStch(false)} />}
       <CallScreen call={call} duration={duration} minimized={minimized} onEnd={hangup} onMinimize={minimize} onExpand={expand} />
       <BottomNav />
     </div>
