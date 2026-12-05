@@ -16,38 +16,39 @@ function Card({ c, images, variant }) {
     }}>
       <div style={{ flex: '0 0 auto' }}>
         {img ? (
-          <img src={img} alt="" style={{ width: 82, height: 82, objectFit: 'cover', borderRadius: 9, display: 'block' }} />
+          <img src={img} alt="" style={{ width: 164, height: 164, objectFit: 'cover', borderRadius: 12, display: 'block' }} />
         ) : (
-          <div style={{ width: 82, height: 82, borderRadius: 9, background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#aaa', fontSize: 10 }}>no image</div>
+          <div style={{ width: 164, height: 164, borderRadius: 12, background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#aaa', fontSize: 12 }}>no image</div>
         )}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#2F7FE4' }}>
-              {c.number}
+            <p style={{ margin: 0, fontSize: 19, fontWeight: 800, color: '#2F7FE4' }}>
+              Jewelkam #{c.number}
               {' '}
-              <span style={{ color: '#333', fontWeight: 600 }}>· {c.name}</span>
+              <span style={{ color: '#333', fontWeight: 600, fontSize: 15 }}>· {c.name}</span>
             </p>
             {variant === 'daily' && (
-              <p style={{ margin: '5px 0 0', fontSize: 13 }}>
-                <span style={{ fontWeight: 700, color: '#C65A2E' }}>{c.vendor === 'No vendor' ? '—' : c.vendor}</span>
-                {c.ao && <span style={{ color: '#999' }}> · {c.ao} ·</span>}
-                {c.chip && <span style={{ background: '#FBF0D8', color: '#9a7b1a', padding: '1px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, marginLeft: 6, whiteSpace: 'nowrap' }}>◆ {c.chip}</span>}
+              <p style={{ margin: '6px 0 0', fontSize: 15 }}>
+                <span style={{ fontWeight: 800, color: '#C65A2E' }}>{c.vendor === 'No vendor' ? '—' : c.vendor}</span>
+                {c.ao && <span style={{ color: '#5a544f', fontWeight: 800 }}> · {c.ao}</span>}
+                {c.chip && <span style={{ background: '#FBF0D8', color: '#9a7b1a', padding: '2px 10px', borderRadius: 999, fontSize: 12.5, fontWeight: 700, marginLeft: 8, whiteSpace: 'nowrap' }}>◆ {c.chip}</span>}
               </p>
             )}
-            {variant === 'stch' && c.chip && (
-              <p style={{ margin: '5px 0 0', fontSize: 12 }}>
-                <span style={{ background: '#FBF0D8', color: '#9a7b1a', padding: '1px 8px', borderRadius: 999, fontWeight: 600 }}>◆ {c.chip}</span>
+            {variant === 'stch' && (c.ao || c.chip) && (
+              <p style={{ margin: '6px 0 0', fontSize: 14 }}>
+                {c.ao && <span style={{ color: '#5a544f', fontWeight: 800 }}>{c.ao}</span>}
+                {c.chip && <span style={{ background: '#FBF0D8', color: '#9a7b1a', padding: '2px 10px', borderRadius: 999, fontWeight: 700, fontSize: 13, marginLeft: c.ao ? 8 : 0, whiteSpace: 'nowrap' }}>◆ {c.chip}</span>}
               </p>
             )}
-            <span style={{ display: 'inline-block', marginTop: 7, fontSize: 11, background: c.stageColor, color: '#fff', padding: '3px 11px', borderRadius: 999, fontWeight: 600 }}>{c.stageLabel}</span>
-            {variant === 'daily' && c.urgent && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 800, color: '#b45309' }}>⭐ Urgent</span>}
+            <span style={{ display: 'inline-block', marginTop: 9, fontSize: 13, background: c.stageColor, color: '#fff', padding: '4px 14px', borderRadius: 999, fontWeight: 700 }}>{c.stageLabel}</span>
+            {variant === 'daily' && c.urgent && <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 800, color: '#b45309' }}>⭐ Urgent</span>}
           </div>
           <div style={{ textAlign: 'right', flex: '0 0 auto', paddingLeft: 10 }}>
-            <p style={{ margin: 0, fontSize: 10, color: '#aaa' }}>DUE</p>
-            <p style={{ margin: '1px 0 0', fontSize: 16, fontWeight: 700, color: '#333' }}>{typeof c.dueMs === 'number' ? formatDate(c.dueMs) : '—'}</p>
-            {dl && <p style={{ margin: '1px 0 0', fontSize: 12, fontWeight: 700, color: overdue ? '#C0392B' : '#777' }}>{dl}</p>}
+            <p style={{ margin: 0, fontSize: 11, color: '#aaa', fontWeight: 700 }}>DUE</p>
+            <p style={{ margin: '2px 0 0', fontSize: 20, fontWeight: 800, color: '#333' }}>{typeof c.dueMs === 'number' ? formatDate(c.dueMs) : '—'}</p>
+            {dl && <p style={{ margin: '2px 0 0', fontSize: 14, fontWeight: 800, color: overdue ? '#C0392B' : '#777' }}>{dl}</p>}
           </div>
         </div>
         {variant === 'daily' && c.history.length > 0 && (
@@ -125,14 +126,13 @@ export default function CriticalReport({
   const ready = !!pdf;
   const canShare = typeof navigator !== 'undefined' && !!navigator.share;
 
-  const pills = variant === 'stch'
-    ? [['⚠ Late', grouped.counts.late, '#C0392B'], ['📅 Soon', grouped.counts.due_soon, '#B7791F'], ['📦 Total', total, '#1B6FB3']]
-    : [
-      ['⚠ Overdue', grouped.counts.overdue, '#C0392B'],
-      ['📅 Today', grouped.counts.due_today, '#B7791F'],
-      [`🔜 ${DUE_SOON_WINDOW_DAYS} days`, grouped.counts.due_soon, '#1B6FB3'],
-      ['⭐ Urgent', grouped.counts.urgent, '#8A4FD6'],
-    ];
+  // Same four critical-window pills for BOTH reports now.
+  const pills = [
+    ['⚠ Overdue', grouped.counts.overdue, '#C0392B'],
+    ['📅 Today', grouped.counts.due_today, '#B7791F'],
+    [`🔜 ${DUE_SOON_WINDOW_DAYS} days`, grouped.counts.due_soon, '#1B6FB3'],
+    ['⭐ Urgent', grouped.counts.urgent, '#8A4FD6'],
+  ];
 
   return (
     <div className="report-overlay">

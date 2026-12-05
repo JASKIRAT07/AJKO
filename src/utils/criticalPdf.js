@@ -1,5 +1,5 @@
 import {
-  criticalSegments, fuStage, istDayIndex, OVERDUE_WINDOW_DAYS, DUE_SOON_WINDOW_DAYS,
+  criticalSegments, criticalDueKind, fuStage, istDayIndex, OVERDUE_WINDOW_DAYS, DUE_SOON_WINDOW_DAYS,
 } from './followups';
 import { formatDate } from './format';
 import { thumbUrl } from './upload';
@@ -25,9 +25,11 @@ export const DAILY_SECTIONS = [
 ];
 const DAILY_PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
 
-// STCH (vendor-safe) stages that may be shown — open/pending only, nothing past
-// Shop ready, and never a tracker-only status (PK / On hold / Cancelled).
-const VENDOR_OPEN_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready'];
+// STCH (vendor-safe) stages that may be shown — stages where the piece is still
+// WITH the vendor: New → Vendor ready. Shop ready (back with the shop) and
+// anything past it, plus every tracker-only status (PK / On hold / Cancelled),
+// are excluded.
+const VENDOR_OPEN_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready'];
 
 // ---- small display helpers ------------------------------------------------
 export function dueDaysInfo(dueMs, now = new Date()) {
@@ -131,7 +133,7 @@ function vendorCard(f, item, orders, images) {
     key: `${f.id}_${item.letter}`,
     number: f.jewelCamNumber || f.id,
     name: item.name || '—',
-    ao: '',
+    ao: item.appOrderNo || '', // vendor can see their own AO in-app, so it's safe here
     vendor: item.supplierCode || '',
     urgent: false,
     stageLabel: st.label,
@@ -150,24 +152,36 @@ export function groupReport(followups = [], {
   const byDue = (a, b) => (a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs);
 
   if (variant === 'stch') {
-    const rows = [];
+    // SAME critical window as the daily report (overdue ≤ OVERDUE_WINDOW_DAYS,
+    // due today, due within DUE_SOON_WINDOW_DAYS, plus urgent), just for STCH's
+    // own items — so STCH no longer shows far-overdue (150+ day) orders.
+    const bySeg = {
+      overdue: [], due_today: [], due_soon: [], urgent: [],
+    };
     (followups || []).forEach((f) => {
-      if (f.removed) return;
+      if (f.atRest || f.removed || f.closed) return; // same order-level exclusions as daily
       (f.activeItems || []).forEach((it) => {
         if (it.supplierCode !== vendor) return;
-        if (!VENDOR_OPEN_STAGES.includes(it.stage)) return;
-        rows.push(vendorCard(f, it, orders, images));
+        if (!VENDOR_OPEN_STAGES.includes(it.stage)) return; // vendor-safe stages (no Shop ready+)
+        const dueMs = typeof it.dueDate === 'number' ? it.dueDate : f.dueMs;
+        const seg = criticalDueKind({ dueMs }, now) || (f.urgent ? 'urgent' : null);
+        if (!seg) return;
+        bySeg[seg].push(vendorCard(f, it, orders, images));
       });
     });
-    const late = []; const soon = [];
-    rows.forEach((r) => { (dueDaysInfo(r.dueMs, now).overdue ? late : soon).push(r); });
-    late.sort(byDue); soon.sort(byDue);
-    const sections = [
-      { key: 'late', label: 'Late', emoji: '⚠️', color: '#C0392B', count: late.length, rows: late },
-      { key: 'due_soon', label: 'Due soon', emoji: '📅', color: '#B7791F', count: soon.length, rows: soon },
-    ].filter((s) => s.rows.length);
+    const sections = DAILY_SECTIONS.map((s) => {
+      const rows = bySeg[s.key];
+      if (!rows.length) return null;
+      rows.sort(byDue);
+      return {
+        key: s.key, label: s.label, emoji: s.emoji, color: s.color, count: rows.length, rows,
+      };
+    }).filter(Boolean);
+    const counts = {
+      overdue: bySeg.overdue.length, due_today: bySeg.due_today.length, due_soon: bySeg.due_soon.length, urgent: bySeg.urgent.length,
+    };
     return {
-      variant, vendor, sections, total: rows.length, counts: { late: late.length, due_soon: soon.length },
+      variant, vendor, sections, total: Object.values(counts).reduce((n, v) => n + v, 0), counts,
     };
   }
 
@@ -220,7 +234,7 @@ const reencodeJpeg = (dataUrl) => new Promise((resolve, reject) => {
   const img = new Image();
   img.onload = () => {
     try {
-      const S = 360;
+      const S = 560; // sharper for the 2x (52mm) card image
       const c = document.createElement('canvas');
       c.width = S; c.height = S;
       const ctx = c.getContext('2d');
@@ -261,97 +275,100 @@ const hex = (h, d) => {
   return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : (d || [60, 60, 60]);
 };
 
-// Draw one warm order card (matches the HTML mockups). Returns height in mm.
+// Draw one warm order card. Returns height in mm. Images are 2x (52mm), the
+// Jewelkam number is labelled "Jewelkam #N", and the stage/SP/AO/due are larger.
 function drawCard(doc, c, x, y, w, dataUrls, images, variant) {
-  const imgW = 26; // doubled thumbnail
-  const bodyX = x + 5 + imgW + 5;
+  const imgW = 52; // 2x the previous 26mm thumbnail
+  const bodyX = x + 5 + imgW + 6;
   const bodyRight = x + w - 5;
-  const rowH = variant === 'daily' ? (c.history.length ? 42 : 32) : 32;
+  const rowH = 62;
 
   const [sr, sg, sb] = hex(c.stageColor, [120, 120, 120]);
-  // Card: warm bg + hairline border + 1.6mm left stage bar.
+  // Card: warm bg + hairline border + 2mm left stage bar.
   doc.setFillColor(255, 253, 252);
   doc.setDrawColor(240, 227, 221); doc.setLineWidth(0.3);
   doc.roundedRect(x, y, w, rowH, 2.6, 2.6, 'FD');
   doc.setFillColor(sr, sg, sb);
-  doc.rect(x, y + 1.4, 1.6, rowH - 2.8, 'F');
+  doc.rect(x, y + 1.6, 2, rowH - 3.2, 'F');
 
-  // Image.
+  // Image (2x).
   const ix = x + 5; const iy = y + 5;
   const du = c.imgOrderId && images[c.imgOrderId] ? dataUrls.get(images[c.imgOrderId]) : null;
   if (du) {
     try { doc.addImage(du, 'JPEG', ix, iy, imgW, imgW); } catch (e) { /* skip */ }
   } else {
-    doc.setDrawColor(224, 219, 214); doc.setLineWidth(0.3); doc.roundedRect(ix, iy, imgW, imgW, 1.5, 1.5);
-    doc.setFontSize(6.5); doc.setTextColor(170, 162, 155); doc.text('no image', ix + imgW / 2, iy + imgW / 2, { align: 'center' });
+    doc.setDrawColor(224, 219, 214); doc.setLineWidth(0.3); doc.roundedRect(ix, iy, imgW, imgW, 2, 2);
+    doc.setFontSize(8); doc.setTextColor(170, 162, 155); doc.text('no image', ix + imgW / 2, iy + imgW / 2, { align: 'center' });
   }
 
-  // Top-right DUE block.
+  // Top-right DUE block (bigger).
   const { overdue } = dueDaysInfo(c.dueMs);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5); doc.setTextColor(170, 170, 170);
-  doc.text('DUE', bodyRight, y + 5, { align: 'right' });
-  doc.setFontSize(12); doc.setTextColor(51, 51, 51);
-  doc.text(typeof c.dueMs === 'number' ? formatDate(c.dueMs) : '—', bodyRight, y + 10, { align: 'right' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(170, 170, 170);
+  doc.text('DUE', bodyRight, y + 8, { align: 'right' });
+  doc.setFontSize(15); doc.setTextColor(51, 51, 51);
+  doc.text(typeof c.dueMs === 'number' ? formatDate(c.dueMs) : '—', bodyRight, y + 16, { align: 'right' });
   const dl = dueLabel(c.dueMs, variant);
   if (dl) {
-    doc.setFontSize(8.5); if (overdue) doc.setTextColor(192, 57, 43); else doc.setTextColor(120, 120, 120);
-    doc.text(dl, bodyRight, y + 14, { align: 'right' });
+    doc.setFontSize(10.5); if (overdue) doc.setTextColor(192, 57, 43); else doc.setTextColor(120, 120, 120);
+    doc.text(dl, bodyRight, y + 22.5, { align: 'right' });
   }
 
-  const textW = bodyRight - bodyX - 24; // leave room for the DUE column
-  // Line 1: number (blue) · item name.
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(47, 127, 228);
-  doc.text(String(c.number), bodyX, y + 6.5);
-  const numW = doc.getTextWidth(String(c.number));
-  doc.setTextColor(51, 51, 51); doc.setFontSize(10.5);
-  const nm = doc.splitTextToSize(`· ${c.name}`, textW - numW - 2)[0] || '';
-  doc.text(nm, bodyX + numW + 2, y + 6.5);
+  const textW = bodyRight - bodyX - 30; // leave room for the DUE column
+  // Line 1: "Jewelkam #N" (blue, prominent) + item name beside it.
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14.5); doc.setTextColor(47, 127, 228);
+  const numStr = `Jewelkam #${c.number}`;
+  doc.text(numStr, bodyX, y + 12);
+  const numW = doc.getTextWidth(numStr);
+  doc.setTextColor(51, 51, 51); doc.setFontSize(11.5);
+  const nm = doc.splitTextToSize(`· ${c.name}`, Math.max(10, textW - numW))[0] || '';
+  doc.text(nm, bodyX + numW + 3, y + 12);
 
-  // Line 2: [daily] vendor (bold) · AO · ; then metal chip. [stch] just the chip.
-  let lx = bodyX; const ly = y + 13;
+  // Line 2: [daily] SP (bigger bold) · AO (bigger bolder) ; then metal chip.
+  //         [stch] just the metal·spec chip (STCH has no SP line / no AO).
+  let lx = bodyX; const ly = y + 23;
   if (variant === 'daily') {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(198, 90, 46);
-    doc.text(c.vendor === 'No vendor' ? '—' : c.vendor, lx, ly); lx += doc.getTextWidth(c.vendor === 'No vendor' ? '—' : c.vendor) + 3;
-    if (c.ao) {
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(153, 153, 153);
-      const ao = `· ${c.ao} ·`;
-      doc.text(ao, lx, ly); lx += doc.getTextWidth(ao) + 3;
-    }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(198, 90, 46);
+    const sp = c.vendor === 'No vendor' ? '—' : c.vendor;
+    doc.text(sp, lx, ly); lx += doc.getTextWidth(sp) + 4;
   }
-  // metal/spec chip (amber).
+  if (c.ao) { // AO on both daily and STCH (vendor-safe)
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(90, 84, 79);
+    const ao = variant === 'daily' ? `· ${c.ao}` : c.ao;
+    doc.text(ao, lx, ly); lx += doc.getTextWidth(ao) + 4;
+  }
   if (c.chip) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
-    const cw = doc.getTextWidth(c.chip) + 6;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+    const cw = doc.getTextWidth(c.chip) + 7;
     if (lx + cw > bodyRight) lx = bodyX;
     doc.setFillColor(251, 240, 216); doc.setDrawColor(251, 240, 216);
-    doc.roundedRect(lx, ly - 3.4, cw, 5, 1.2, 1.2, 'F');
-    doc.setTextColor(154, 123, 26); doc.text(c.chip, lx + 3, ly);
+    doc.roundedRect(lx, ly - 4, cw, 6, 1.4, 1.4, 'F');
+    doc.setTextColor(154, 123, 26); doc.text(c.chip, lx + 3.5, ly);
   }
 
-  // Line 3: stage chip.
-  const stY = y + 20;
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
-  const stw = doc.getTextWidth(c.stageLabel) + 7;
-  doc.setFillColor(sr, sg, sb); doc.roundedRect(bodyX, stY - 3.6, stw, 5.2, 2.2, 2.2, 'F');
-  doc.setTextColor(255, 255, 255); doc.text(c.stageLabel, bodyX + 3.5, stY);
+  // Line 3: stage chip (bigger).
+  const stY = y + 33;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+  const stw = doc.getTextWidth(c.stageLabel) + 9;
+  doc.setFillColor(sr, sg, sb); doc.roundedRect(bodyX, stY - 4.8, stw, 7, 2.6, 2.6, 'F');
+  doc.setTextColor(255, 255, 255); doc.text(c.stageLabel, bodyX + 4.5, stY);
   if (variant === 'daily' && c.urgent) {
-    doc.setFontSize(8); doc.setTextColor(180, 83, 9);
-    doc.text('* URGENT', bodyX + stw + 3, stY);
+    doc.setFontSize(9); doc.setTextColor(180, 83, 9);
+    doc.text('* URGENT', bodyX + stw + 4, stY);
   }
 
   // Line 4+ (daily only): last 2 history steps.
   if (variant === 'daily' && c.history.length) {
     doc.setDrawColor(238, 238, 238); doc.setLineWidth(0.2);
-    doc.line(bodyX, y + 25, bodyRight, y + 25);
-    let hy = y + 29;
+    doc.line(bodyX, y + 40, bodyRight, y + 40);
+    let hy = y + 45;
     c.history.forEach((h) => {
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(60, 60, 60);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(60, 60, 60);
       doc.text(h.who, bodyX, hy);
       const ww = doc.getTextWidth(h.who);
       doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 110, 110);
       const rest = ` · ${h.date}${h.result ? ` - "${h.result}"` : ''}`;
       doc.text(doc.splitTextToSize(rest, bodyRight - bodyX - ww)[0], bodyX + ww, hy);
-      hy += 4;
+      hy += 4.5;
     });
   }
   return rowH;
@@ -406,9 +423,8 @@ export async function buildReportPdf(followups, images = {}, orders = {}, {
   if (variant !== 'stch') doc.text(timeStr, RIGHT - 3, y + 12.5, { align: 'right' });
 
   // Count pills.
-  const pills = variant === 'stch'
-    ? [['⚠ Late', model.counts.late, [192, 57, 43]], ['📅 Soon', model.counts.due_soon, [183, 121, 31]], ['📦 Total', model.total, [27, 111, 179]]]
-    : [['⚠ Overdue', model.counts.overdue, [192, 57, 43]], ['📅 Today', model.counts.due_today, [183, 121, 31]], [`🔜 ${DUE_SOON_WINDOW_DAYS} days`, model.counts.due_soon, [27, 111, 179]], ['⭐ Urgent', model.counts.urgent, [138, 79, 214]]];
+  // Same four critical-window pills for BOTH reports now.
+  const pills = [['⚠ Overdue', model.counts.overdue, [192, 57, 43]], ['📅 Today', model.counts.due_today, [183, 121, 31]], [`🔜 ${DUE_SOON_WINDOW_DAYS} days`, model.counts.due_soon, [27, 111, 179]], ['⭐ Urgent', model.counts.urgent, [138, 79, 214]]];
   let px = M + 5; const py = y + headH - 5;
   doc.setFontSize(8);
   pills.forEach(([lab, n, col]) => {
@@ -440,13 +456,13 @@ export async function buildReportPdf(followups, images = {}, orders = {}, {
 
     sectionRows.forEach((grp) => {
       if (grp.vendor) {
-        ensure(7 + 36);
+        ensure(7 + 62);
         doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(150, 150, 150);
         doc.text(String(grp.vendor).toUpperCase(), M + 1, y + 3.5);
         y += 6;
       }
       grp.rows.forEach((c) => {
-        const h = variant === 'daily' ? (c.history.length ? 42 : 32) : 32;
+        const h = 62;
         ensure(h + 3);
         drawCard(doc, c, M, y, CW, dataUrls, images, variant);
         y += h + 3;
