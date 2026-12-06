@@ -271,14 +271,45 @@ export function decorateFollowup(f) {
 // days, due today, or due within the next 3 days. Returns null outside it.
 export const OVERDUE_WINDOW_DAYS = 10; // show overdue orders up to this many days late
 export const DUE_SOON_WINDOW_DAYS = 3; // show orders due within this many days ahead
-export function criticalDueKind(f, now = new Date()) {
-  if (!f || f.closed || f.removed) return null;
-  if (typeof f.dueMs !== 'number') return null;
-  const diff = istDayIndex(f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
+const CRIT_RANK = { overdue: 0, due_today: 1, due_soon: 2 }; // most-urgent first
+
+// Classify ONE due date against the critical window.
+function dueKindOf(dueMs, now = new Date()) {
+  if (typeof dueMs !== 'number') return null;
+  const diff = istDayIndex(dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
   if (diff < 0) return diff >= -OVERDUE_WINDOW_DAYS ? 'overdue' : null; // overdue capped at 10 days
   if (diff === 0) return 'due_today';
   if (diff <= DUE_SOON_WINDOW_DAYS) return 'due_soon';
   return null;
+}
+
+// Order-level critical kind. An order qualifies if ANY active item falls in the
+// window, and it is segmented by its MOST-URGENT in-window item — so one
+// far-overdue piece can no longer veto the order's newer, in-window pieces.
+// Fallback: an object with just { dueMs } (e.g. the STCH PDF's per-item call) is
+// classified on that single value, so item-level callers are unchanged.
+export function criticalDueKind(f, now = new Date()) {
+  if (!f || f.closed || f.removed) return null;
+  const items = f.activeItems;
+  if (Array.isArray(items) && items.length) {
+    let best = null;
+    items.forEach((it) => {
+      const k = dueKindOf(it.dueDate, now);
+      if (k && (best === null || CRIT_RANK[k] < CRIT_RANK[best])) best = k;
+    });
+    return best;
+  }
+  return dueKindOf(f.dueMs, now);
+}
+
+// The due date that PLACES the order in its segment = the earliest (most urgent)
+// in-window item's due. Used only for the "Due in Nd" pill. Display + sort keep
+// using f.dueMs (earliest overall), so the shown due date is unchanged.
+export function criticalDueMs(f, now = new Date()) {
+  const items = f && f.activeItems;
+  const pool = (Array.isArray(items) && items.length) ? items.map((it) => it.dueDate) : [f && f.dueMs];
+  const inWin = pool.filter((d) => dueKindOf(d, now));
+  return inWin.length ? Math.min(...inWin) : null;
 }
 
 // Which daily-list segments an OPEN order belongs to: any of overdue / due_today
@@ -298,7 +329,8 @@ export function todayReason(f, now = new Date()) {
   if (segs.includes('overdue')) return { reason: 'Overdue', tone: 'overdue' };
   if (segs.includes('due_today')) return { reason: 'Due today', tone: 'today' };
   if (segs.includes('due_soon')) {
-    const diff = istDayIndex(f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
+    const cd = criticalDueMs(f, now); // the in-window item's due, not the oldest
+    const diff = istDayIndex(typeof cd === 'number' ? cd : f.dueMs) - istDayIndex((now instanceof Date ? now : new Date(now)).getTime());
     return { reason: `Due in ${diff}d`, tone: 'soon' };
   }
   return { reason: '⭐ Urgent', tone: 'urgent' };

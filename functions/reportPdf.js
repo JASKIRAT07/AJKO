@@ -147,14 +147,27 @@ function decorate(f) {
 }
 
 // ---- critical window (mirror criticalDueKind / criticalSegments) ----------
-function criticalDueKind(f, now) {
-  if (!f || f.closed || f.removed) return null;
-  if (typeof f.dueMs !== 'number') return null;
-  const diff = istDayIndex(f.dueMs) - istDayIndex(now.getTime());
+const CRIT_RANK = { overdue: 0, due_today: 1, due_soon: 2 };
+function dueKindOf(dueMs, now) {
+  if (typeof dueMs !== 'number') return null;
+  const diff = istDayIndex(dueMs) - istDayIndex(now.getTime());
   if (diff < 0) return diff >= -OVERDUE_WINDOW_DAYS ? 'overdue' : null;
   if (diff === 0) return 'due_today';
   if (diff <= DUE_SOON_WINDOW_DAYS) return 'due_soon';
   return null;
+}
+// Order-level: qualifies if ANY active item is in-window; segmented by the
+// most-urgent in-window item (oldest piece no longer vetoes the order). An
+// object with just { dueMs } (STCH per-item call) is classified on that value.
+function criticalDueKind(f, now) {
+  if (!f || f.closed || f.removed) return null;
+  const items = f.activeItems;
+  if (Array.isArray(items) && items.length) {
+    let best = null;
+    items.forEach((it) => { const k = dueKindOf(it.dueDate, now); if (k && (best === null || CRIT_RANK[k] < CRIT_RANK[best])) best = k; });
+    return best;
+  }
+  return dueKindOf(f.dueMs, now);
 }
 function criticalSegments(f, now) {
   const segs = [];
