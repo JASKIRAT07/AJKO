@@ -8,14 +8,14 @@ import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
-  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
+  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
   criticalDueKind, isToday,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam, taskDueSoon,
 } from '../utils/followups';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
-import FollowupCard, { FuChip, DailyItemCard } from '../components/FollowupCard';
+import FollowupCard, { FuChip } from '../components/FollowupCard';
 import TaskCard from '../components/TaskCard';
 import { NoteBlockFull } from '../components/NoteBlock';
 import BottomNav from '../components/BottomNav';
@@ -38,6 +38,39 @@ const IN_VENDOR_STAGES = ['team_processed', 'vendor_processed', 'vendor_ready'];
 // and the tracker-only statuses never appear as a critical card.
 const DAILY_ITEM_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready'];
 const DAY_PRIO = { overdue: 0, due_today: 1, due_soon: 2, urgent: 3 };
+
+// Clone a followup down to ONE item so the normal FollowupCard renders it as a
+// single-item card (same dashboard UI, just scoped): stage/due/last-update/
+// check-status/tasks all become that item's. Order number + urgent stay shared.
+// No data is written — this is a display-only shallow clone.
+function scopeToItem(f, item) {
+  const letter = item.letter;
+  const hist = f.history || [];
+  const forLetter = hist.filter((h) => h.itemLetter === letter);
+  const lastEntry = forLetter.reduce((b, h) => (!b || (h.timestamp || 0) > (b.timestamp || 0) ? h : b), null);
+  const checkedToday = hist.some((h) => isToday(h.timestamp)
+    && (h.source === 'action' || (!h.source && h.action)) && h.itemLetter === letter);
+  const openTasks = (f.openTasks || []).filter((t) => t.itemLetter === letter);
+  const notesByLetter = (f.notesByLetter && f.notesByLetter[letter])
+    ? { [letter]: f.notesByLetter[letter] } : {};
+  return {
+    ...f,
+    items: [item],
+    activeItems: [item],
+    repStage: item.stage,
+    dueMs: typeof item.dueDate === 'number' ? item.dueDate : null,
+    lastEntry,
+    checkedToday,
+    status: 'open',
+    closed: false,
+    removed: false,
+    openTasks,
+    notesByLetter,
+    attention: openTasks.some((t) => taskDueSoon(t.dueDate)),
+    handledToday: checkedToday,
+    atRisk: !checkedToday && openTasks.length === 0,
+  };
+}
 
 export default function Followups() {
   const { profile, isAdmin, isTeam } = useAuth();
@@ -690,9 +723,18 @@ export default function Followups() {
                     All clear — nothing critical or urgent left for today.
                   </div>
                 ) : (
-                  dailyItemList.map((r) => (
-                    <DailyItemCard key={r.key} f={r.f} item={r.item} actor={{ ...profile, isAdmin }} images={imagesByOrderId} />
-                  ))
+                  dailyItemList.map((r) => {
+                    const sf = scopeToItem(r.f, r.item);
+                    return (
+                      <FollowupCard
+                        key={r.key}
+                        followup={sf}
+                        todayReason={todayReason(sf)}
+                        dailyFlag={sf.handledToday ? 'done' : (sf.openTasks.length ? 'open' : 'risk')}
+                        images={imagesByOrderId}
+                      />
+                    );
+                  })
                 );
               }
               return list.length === 0 ? (

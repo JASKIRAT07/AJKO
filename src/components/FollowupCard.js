@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  setFollowupUrgent, istDayIndex, isToday,
+  setFollowupUrgent, istDayIndex,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
 import {
@@ -214,55 +214,6 @@ function dueInfo(dueMs, closed) {
   else if (diff <= 3) { sub = `${diff} day${diff === 1 ? '' : 's'} left`; color = '#f59e0b'; }
   else { sub = `${diff} days left`; color = 'var(--ink-soft)'; }
   return { date: formatDate(dueMs), sub, color };
-}
-
-// Item-level card for the daily/critical toggle (one per qualifying AO item).
-// Vendor-safe stage set is enforced by the caller; this just renders the item
-// and raises the existing ITEM-scoped Log-action modal. Open → the item's order.
-export function DailyItemCard({ f, item, actor, images = {} }) {
-  const nav = useNavigate();
-  const [showAction, setShowAction] = useState(false);
-  const st = fuStage(item.stage);
-  const img = (item.source === 'ajko' && item.orderId) ? images[item.orderId] : null;
-  const d = typeof item.dueDate === 'number' ? istDayIndex(item.dueDate) - istDayIndex(Date.now()) : null;
-  const overdue = d != null && d < 0;
-  const daysTxt = d == null ? '' : (d < 0 ? `${-d}d overdue` : (d === 0 ? 'today' : `${d}d left`));
-  const handled = (f.history || []).some((h) => isToday(h.timestamp) && (h.source === 'action' || (!h.source && h.action)) && h.itemLetter === item.letter);
-  const go = () => nav(`/followups/${encodeURIComponent(jewelCamId(f.jewelCamNumber))}`);
-  return (
-    <div className="card" style={{ display: 'flex', gap: 12, padding: 11, marginBottom: 10, borderLeft: `5px solid ${st.color}` }}>
-      <div onClick={go} style={{ flex: '0 0 auto', cursor: 'pointer' }}>
-        {img ? <ThumbImage url={img} size="md" alt="" className="fu2-thumb" /> : <div style={{ width: 64, height: 64, borderRadius: 9, background: '#eee' }} />}
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }} onClick={go}>
-          <div style={{ minWidth: 0, cursor: 'pointer' }}>
-            <div>
-              <span style={{ fontWeight: 800, color: '#2F7FE4', fontSize: 15 }}>Jewelkam #{f.jewelCamNumber}</span>
-              {' '}<span style={{ fontSize: 11, fontWeight: 800, color: '#888', background: '#f0efed', padding: '1px 6px', borderRadius: 6 }}>Item {item.letter}</span>
-            </div>
-            <div style={{ fontWeight: 600, fontSize: 13, marginTop: 2 }}>{item.name || '—'}</div>
-          </div>
-          <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
-            <div style={{ fontWeight: 800, fontSize: 14, color: overdue ? '#C0392B' : '#333' }}>{typeof item.dueDate === 'number' ? formatDate(item.dueDate) : '—'}</div>
-            {daysTxt && <div style={{ fontSize: 11.5, fontWeight: 700, color: overdue ? '#C0392B' : '#777' }}>{daysTxt}</div>}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 7 }}>
-          {item.appOrderNo && <span style={{ fontWeight: 800, color: '#5a544f', fontSize: 12 }}>{item.appOrderNo}</span>}
-          {item.supplierCode && <span className="badge" style={{ background: '#eef2ff', color: '#4f46e5' }}>{item.supplierCode}</span>}
-          {item.metal && <MetalBadge metal={item.metal} small />}
-          <FuChip stageKey={item.stage} small />
-          <span className="badge" style={{ background: handled ? '#dcfce7' : '#fef3c7', color: handled ? '#166534' : '#92400e' }}>{handled ? '✓ Checked today' : '⏳ Pending'}</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-          <button type="button" className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); setShowAction(true); }}>Log action</button>
-          <button type="button" className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: 12.5 }} onClick={go}>Open</button>
-        </div>
-      </div>
-      {showAction && <ActionModal followup={f} itemLetter={item.letter} actor={actor} onClose={() => setShowAction(false)} />}
-    </div>
-  );
 }
 
 function FollowupCard({ followup, todayReason: reason, dailyFlag = null, images = {} }) {
