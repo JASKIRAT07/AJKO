@@ -529,7 +529,7 @@ export default function Followups() {
         <div className="fu-progress-wrap task-bar">
           <div className="fu-progress-head">
             <span className="task-bar-label">✅ Tasks done</span>
-            <span className="task-bar-count"><b>{taskStats.done}</b> of {taskStats.total} tasks{todayStats.atRisk > 0 ? <span className="risk-pill">⚠ {todayStats.atRisk} at risk</span> : null}</span>
+            <span className="task-bar-count"><b>{taskStats.done}</b> of {taskStats.total} tasks</span>
           </div>
           <div className="fu-progress task-prog">
             <div className="fu-progress-fill task-fill" style={{ width: `${taskStats.total ? (taskStats.done / taskStats.total) * 100 : 0}%` }} />
