@@ -525,6 +525,17 @@ export default function Followups() {
           })}
         </div>
 
+        {/* Task completion: how many next-steps are actually getting finished. */}
+        <div className="fu-progress-wrap task-bar">
+          <div className="fu-progress-head">
+            <span className="task-bar-label">✅ Tasks done</span>
+            <span className="task-bar-count"><b>{taskStats.done}</b> of {taskStats.total} tasks{todayStats.atRisk > 0 ? <span className="risk-pill">⚠ {todayStats.atRisk} at risk</span> : null}</span>
+          </div>
+          <div className="fu-progress task-prog">
+            <div className="fu-progress-fill task-fill" style={{ width: `${taskStats.total ? (taskStats.done / taskStats.total) * 100 : 0}%` }} />
+          </div>
+        </div>
+
         {/* Daily check: HANDLED-today progress bar (~60%) + on/off toggle (~40%) */}
         <div className="today-row">
           <div className="fu-progress-wrap today-bar">
@@ -546,51 +557,40 @@ export default function Followups() {
           </button>
         </div>
 
-        {/* Task completion: how many next-steps are actually getting finished. */}
-        <div className="fu-progress-wrap task-bar">
-          <div className="fu-progress-head">
-            <span className="task-bar-label">✅ Tasks done</span>
-            <span className="task-bar-count"><b>{taskStats.done}</b> of {taskStats.total} tasks{todayStats.atRisk > 0 ? <span className="risk-pill">⚠ {todayStats.atRisk} at risk</span> : null}</span>
-          </div>
-          <div className="fu-progress task-prog">
-            <div className="fu-progress-fill task-fill" style={{ width: `${taskStats.total ? (taskStats.done / taskStats.total) * 100 : 0}%` }} />
-          </div>
-        </div>
-
-        {/* Drill-in segments — only inside the daily list. Tap one to narrow. */}
+        {/* Daily filters (segment + vendor) — grouped in a thin bordered box so
+            they read as one "narrow the list" control set. */}
         {todayMode && (
-          <div className="day-seg-row">
-            {[
-              ['all', 'All', segmentCounts.all],
-              ['overdue', '⚠️ Overdue ≤10d', segmentCounts.overdue],
-              ['due_today', '📅 Due today', segmentCounts.due_today],
-              ['due_soon', '🔜 Due in 3d', segmentCounts.due_soon],
-              ['urgent', '⭐ Urgent', segmentCounts.urgent],
-            ].map(([key, label, n]) => (
-              <button
-                key={key}
-                type="button"
-                className={`day-seg ${daySegment === key ? 'on' : ''}`}
-                onClick={() => setDaySegment(key)}
-              >
-                {label}{typeof n === 'number' ? ` · ${n}` : ''}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Daily vendor layer — work one vendor at a time (only vendors that
-            have an order in the daily list). Segment sub-sections stay above. */}
-        {todayMode && dayVendors.length > 0 && (
-          <div className="day-seg-row day-vendor-row">
-            <button type="button" className={`day-seg ${!dayVendor ? 'on' : ''}`} onClick={() => setDayVendor('')}>
-              👥 All vendors · {segmentCounts.all}
-            </button>
-            {dayVendors.map(({ code, n }) => (
-              <button key={code} type="button" className={`day-seg ${dayVendor === code ? 'on' : ''}`} onClick={() => setDayVendor(dayVendor === code ? '' : code)}>
-                {code} · {n}
-              </button>
-            ))}
+          <div className="day-filter-group">
+            <div className="day-seg-row">
+              {[
+                ['all', 'All', segmentCounts.all],
+                ['overdue', '⚠️ Overdue ≤10d', segmentCounts.overdue],
+                ['due_today', '📅 Due today', segmentCounts.due_today],
+                ['due_soon', '🔜 Due in 3d', segmentCounts.due_soon],
+                ['urgent', '⭐ Urgent', segmentCounts.urgent],
+              ].map(([key, label, n]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`day-seg ${daySegment === key ? 'on' : ''}`}
+                  onClick={() => setDaySegment(key)}
+                >
+                  {label}{typeof n === 'number' ? ` · ${n}` : ''}
+                </button>
+              ))}
+            </div>
+            {dayVendors.length > 0 && (
+              <div className="day-seg-row day-vendor-row">
+                <button type="button" className={`day-seg ${!dayVendor ? 'on' : ''}`} onClick={() => setDayVendor('')}>
+                  👥 All vendors · {segmentCounts.all}
+                </button>
+                {dayVendors.map(({ code, n }) => (
+                  <button key={code} type="button" className={`day-seg ${dayVendor === code ? 'on' : ''}`} onClick={() => setDayVendor(dayVendor === code ? '' : code)}>
+                    {code} · {n}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

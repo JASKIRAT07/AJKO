@@ -830,6 +830,14 @@ body {
 .today-toggle:active { transform: scale(.985); }
 
 /* Daily-check drill-in segments — one scrollable row of chips. */
+/* Groups the daily segment + vendor filter rows in a thin colored box so they
+   read as one "narrow the daily list" control set. */
+.day-filter-group {
+  border: 1.5px solid #fdba74; border-radius: 14px; background: #fffaf4;
+  padding: 8px 10px 4px; margin: 6px 0 10px;
+}
+.day-filter-group .day-seg-row { margin: 0 0 6px; }
+.day-filter-group .day-vendor-row { margin: 2px 0 2px; border-top: 1px dashed #f0d9bf; padding-top: 8px; }
 .day-seg-row {
   display: flex; gap: 6px; margin: 4px 0 8px; overflow-x: auto;
   -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px;
