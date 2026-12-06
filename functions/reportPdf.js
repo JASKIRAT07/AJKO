@@ -297,6 +297,7 @@ function groupReport(followups, { orders, images, variant, vendor, now }) {
   followups.forEach((f) => {
     if (f.atRest || f.removed || f.closed) return;
     (f.activeItems || []).forEach((it) => {
+      if (it.supplierCode === 'STCH') return; // STCH items live ONLY in the STCH report
       if (!VENDOR_OPEN_STAGES.includes(it.stage)) return; // New → Vendor ready
       const dueMs = typeof it.dueDate === 'number' ? it.dueDate : null;
       const seg = criticalDueKind({ dueMs }, now) || (f.urgent ? 'urgent' : null);
