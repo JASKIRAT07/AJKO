@@ -33,9 +33,9 @@ const ADMIN_REPORT_NUMBERS = [
   '919814178486', // Papa ji
 ];
 
-// The report template — plain UTILITY wording (like the vendor reminders) so
-// Meta keeps it Utility and delivers it. Create "ajko_order_status" as Utility.
-const TEMPLATE_NAME = 'ajko_order_message_status';
+// Evening report template (Utility). 4 variables:
+//   {{1}} date·time   {{2}} Daily check "X of Y (Z%)"   {{3}} By person   {{4}} Tasks "X of Y"
+const TEMPLATE_NAME = 'ajko_work_report_message';
 
 // Simple shared key that guards the manual "send test report now" trigger, so a
 // stray hit on the public URL can't fire a report. Pass it as ?key=... in the
@@ -47,23 +47,6 @@ const TEST_TRIGGER_KEY = 'ajko-report-7f3k9q2x';
 // agrees with the in-app stage boxes.
 const FU_TERMINAL = ['ready_npd', 'order_fulfilled'];
 const FU_STAGE_KEYS = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready', 'shop_ready', 'ready_npd', 'order_fulfilled'];
-// Orders-by-stage rows, in display order (incl. the tracker-only ones). The
-// emoji + label for each row lives in the STATIC template body — one line each —
-// and ONLY the count is sent as a variable, in THIS order ({{4}}…{{13}}). The
-// labels below must match the template body exactly.
-const STAGE_ROWS = [
-  ['new_order', '🔵 New order'],
-  ['team_processed', '🟡 Team processed'],
-  ['vendor_processed', '🟣 Vendor processed'],
-  ['vendor_ready', '🟠 Vendor ready'],
-  ['shop_ready', '🩵 Shop ready'],
-  ['ready_npd', '🟢 Ready NPD'],
-  ['order_fulfilled', '🏆 Order fulfilled'],
-  ['pk_order', '🔷 PK order'],
-  ['on_hold', '⚫ On hold'],
-  ['customer_cancelled', '🔴 Customer cancelled'],
-];
-
 function normalizeWa(raw) {
   let d = String(raw || '').replace(/\D/g, '');
   if (!d) return '';
@@ -77,6 +60,23 @@ const istYMD = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata
 const istDateShort = (d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' }).format(d); // "Mon 30 Nov"
 const istTime = (d) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true })
   .format(d).replace('AM', 'am').replace('PM', 'pm'); // "11:00 am"
+// IST calendar-day index — for the critical-window + checked-today math.
+const istDayIndex = (ms) => Math.floor(Date.parse(`${istYMD(new Date(ms))}T00:00:00Z`) / 86400000);
+
+// Item-level daily-check model — MIRRORS the dashboard exactly (Followups.js
+// dailyItems): an item qualifies on its OWN due date (overdue ≤10d / due today /
+// due in 3d) or when its order is urgent, with stage New → Vendor ready.
+const OVERDUE_WINDOW_DAYS = 10;
+const DUE_SOON_WINDOW_DAYS = 3;
+const DAILY_ITEM_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready'];
+function dueKindOf(dueMs, todayIdx) {
+  if (typeof dueMs !== 'number') return null;
+  const diff = istDayIndex(dueMs) - todayIdx;
+  if (diff < 0) return diff >= -OVERDUE_WINDOW_DAYS ? 'overdue' : null;
+  if (diff === 0) return 'due_today';
+  if (diff <= DUE_SOON_WINDOW_DAYS) return 'due_soon';
+  return null;
+}
 
 // Firestore Timestamp / number / Date / string → millis (or null).
 function tsMs(t) {
@@ -90,10 +90,6 @@ function tsMs(t) {
 }
 
 // Mirror of the app's follow-up derivations (src/utils/followups.js).
-function deriveStatus(items) {
-  const list = items || [];
-  return list.length && list.every((it) => FU_TERMINAL.includes(it.stage)) ? 'complete' : 'open';
-}
 function repStage(items) {
   const list = items || [];
   const open = list.filter((it) => !FU_TERMINAL.includes(it.stage));
@@ -145,67 +141,74 @@ async function sendTemplate(toPhone, params, templateName = TEMPLATE_NAME, langC
 async function buildAndSend() {
   const db = admin.firestore();
   const now = new Date();
-  const today = istYMD(now);
   const snap = await db.collection('orderFollowups').get();
 
-  const stageCount = {};
-  STAGE_ROWS.forEach(([k]) => { stageCount[k] = 0; });
-  let openTotal = 0; //      Y — open orders
-  let checkedTotal = 0; //   X — open orders checked today
-  const personOrders = new Map(); // actor display name → Set(orderId) actioned today
+  const todayIdx = istDayIndex(now.getTime());
+  let dailyTotal = 0; //   Y — qualifying daily ITEMS (item-level, = dashboard)
+  let dailyDone = 0; //    X — of those, items actioned today
+  let taskTotal = 0; //    all tasks (open + done) across active orders
+  let taskDone = 0; //     completed tasks
+  const personItems = new Map(); // actor name → Set(orderId_letter) daily items actioned today
 
   snap.docs.forEach((d) => {
-    if (d.id === '__config') return; // reserved config doc, not an order
+    if (d.id === '__config') return; // reserved config doc
     const f = d.data();
-    // Deleted/removed items are excluded so the report shows ACTUAL numbers.
+    if (f.tombstone) return; // deleted/auto-cleared order
     const items = (f.items || []).filter((it) => !it.removed && !it.deleted);
-    if (!items.length) return; // fully deleted/removed order — skip entirely
-    const status = deriveStatus(items);
+    if (!items.length) return; // fully removed order
     const history = f.history || [];
 
-    // {{4}} — every active order counts once, into its representative stage.
+    // Tasks bar (same as dashboard taskStats): every task on an active order.
+    (f.tasks || []).forEach((t) => { taskTotal += 1; if (t.done) taskDone += 1; });
+
+    // Order-level rests (same as the app): on hold / PK or every open next-step
+    // scheduled for a FUTURE day drops the order OFF today's list.
     const rs = repStage(items);
-    if (stageCount[rs] != null) stageCount[rs] += 1;
+    const openTasks = (f.tasks || []).filter((t) => !t.done);
+    const parked = rs === 'on_hold' || rs === 'pk_order';
+    const allTasksFuture = openTasks.length > 0
+      && openTasks.every((t) => typeof t.dueDate === 'number' && istDayIndex(t.dueDate) > todayIdx);
+    const closed = items.every((it) => FU_TERMINAL.includes(it.stage) || it.stage === 'customer_cancelled');
+    if (parked || allTasksFuture || closed) return;
 
-    // {{2}} — checked X of Y + per-person activity today. The daily set = open
-    // orders PLUS any order actioned today (incl. ones completed today to Ready
-    // NPD / fulfilled — the check must not be lost when the order flips complete).
-    const checkedToday = history.some((h) => {
-      const ms = tsMs(h.timestamp);
-      return ms && istYMD(new Date(ms)) === today && isCheckEntry(h);
+    // Daily check — ITEM-LEVEL, identical to the dashboard's dailyItems.
+    items.forEach((it) => {
+      if (!DAILY_ITEM_STAGES.includes(it.stage)) return;
+      const dueMs = typeof it.dueDate === 'number' ? it.dueDate : null;
+      const seg = dueKindOf(dueMs, todayIdx) || (f.urgent ? 'urgent' : null);
+      if (!seg) return;
+      dailyTotal += 1;
+      const handled = history.some((h) => {
+        const ms = tsMs(h.timestamp);
+        return ms && istDayIndex(ms) === todayIdx && isCheckEntry(h) && h.itemLetter === it.letter;
+      });
+      if (handled) {
+        dailyDone += 1;
+        history.forEach((h) => {
+          const ms = tsMs(h.timestamp);
+          if (!ms || istDayIndex(ms) !== todayIdx || !isCheckEntry(h) || h.itemLetter !== it.letter) return;
+          const who = (h.byName && String(h.byName).trim()) || (h.by && String(h.by).trim()) || 'Unknown';
+          if (!personItems.has(who)) personItems.set(who, new Set());
+          personItems.get(who).add(`${d.id}_${it.letter}`);
+        });
+      }
     });
-    if (status === 'open' || checkedToday) {
-      openTotal += 1; // daily-set total
-      if (checkedToday) checkedTotal += 1;
-    }
-    // Per-person: distinct orders each member logged an ACTION on today.
-    history.forEach((h) => {
-      const ms = tsMs(h.timestamp);
-      if (!ms || istYMD(new Date(ms)) !== today || !isCheckEntry(h)) return;
-      const who = (h.byName && String(h.byName).trim()) || (h.by && String(h.by).trim()) || 'Unknown';
-      if (!personOrders.has(who)) personOrders.set(who, new Set());
-      personOrders.get(who).add(d.id);
-    });
-
   });
 
-  // ---- Assemble the template variables -------------------------------------
-  // Line breaks live in the STATIC template body; a variable NEVER contains a
-  // newline. {{1}} date·time, {{2}} checked summary, {{3}} per-person split,
-  // then {{4}}…{{13}} = one COUNT per stage, in STAGE_ROWS order.
-  const pct = openTotal ? Math.round((checkedTotal / openTotal) * 100) : 0;
-  const split = [...personOrders.entries()]
+  // ---- Assemble the 4 template variables (no stage list) -------------------
+  const pct = dailyTotal ? Math.round((dailyDone / dailyTotal) * 100) : 0;
+  const byPerson = [...personItems.entries()]
     .map(([name, set]) => ({ name, n: set.size }))
     .sort((a, b) => (b.n - a.n) || a.name.localeCompare(b.name))
     .map((p) => `${p.name} ${p.n}`)
     .join(' · ') || '—';
 
-  const v1 = `${istDateShort(now)} · ${istTime(now)}`;
-  const vChecked = `${checkedTotal} of ${openTotal} (${pct}%) · ${Math.max(0, openTotal - checkedTotal)} pending`;
-  const vPerson = split;
-  const stageCounts = STAGE_ROWS.map(([k]) => String(stageCount[k] || 0));
+  const v1 = `${istDateShort(now)} · ${istTime(now)}`; // {{1}} date·time
+  const vDailyCheck = `${dailyDone} of ${dailyTotal} (${pct}%)`; // {{2}}
+  const vPerson = byPerson; // {{3}}
+  const vTasks = `${taskDone} of ${taskTotal}`; // {{4}}
 
-  const params = [v1, vChecked, vPerson, ...stageCounts];
+  const params = [v1, vDailyCheck, vPerson, vTasks];
 
   const recipients = ADMIN_REPORT_NUMBERS.filter(Boolean);
   if (!recipients.length) {
@@ -213,14 +216,17 @@ async function buildAndSend() {
     return;
   }
   await Promise.all(recipients.map((n) => sendTemplate(n, params)));
-  logger.info(`dailyOrderReport sent to ${recipients.length} admin(s): checked=${checkedTotal}/${openTotal}, open=${openTotal}`);
+  logger.info(`eveningReport sent to ${recipients.length} admin(s): dailyCheck=${dailyDone}/${dailyTotal}, tasks=${taskDone}/${taskTotal}`);
 }
 
-// Two sends a day, both Asia/Kolkata (cron can't express 11:00 & 18:30 in one).
-exports.dailyOrderReport11am = onSchedule(
-  { schedule: '0 11 * * *', timeZone: 'Asia/Kolkata', secrets: WA_SECRETS },
-  buildAndSend,
-);
+// Evening-only (18:30 IST). The 11:00 morning send is DISABLED — see below.
+// To RE-ENABLE the morning report later: un-comment the dailyOrderReport11am
+// export and redeploy functions (then confirm-delete prompt isn't needed since
+// it will be re-created). buildAndSend + the 6:30pm send are untouched.
+// exports.dailyOrderReport11am = onSchedule(
+//   { schedule: '0 11 * * *', timeZone: 'Asia/Kolkata', secrets: WA_SECRETS },
+//   buildAndSend,
+// );
 exports.dailyOrderReport630pm = onSchedule(
   { schedule: '30 18 * * *', timeZone: 'Asia/Kolkata', secrets: WA_SECRETS },
   buildAndSend,
