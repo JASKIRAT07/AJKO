@@ -169,14 +169,6 @@ function criticalDueKind(f, now) {
   }
   return dueKindOf(f.dueMs, now);
 }
-function criticalSegments(f, now) {
-  const segs = [];
-  const dk = criticalDueKind(f, now);
-  if (dk) segs.push(dk);
-  if (f && f.urgent && !f.closed && !f.removed) segs.push('urgent');
-  return segs;
-}
-
 // ---- display helpers (mirror criticalPdf.js) ------------------------------
 function dueDaysInfo(dueMs, now) {
   if (typeof dueMs !== 'number') return { overdue: false, days: null };
@@ -210,9 +202,16 @@ function specsText(od) {
 }
 // Normalise Unicode arrows to a PDF-safe ASCII "->" (core font can't draw "→").
 const cleanArrows = (s) => String(s || '').replace(/\s*(?:→|⟶|➔|➜|⇒|=>)\s*/g, ' -> ');
-function last2History(f) {
+const DAILY_SECTIONS = [
+  { key: 'overdue', label: 'Overdue', color: '#C0392B' },
+  { key: 'due_today', label: 'Due today', color: '#B7791F' },
+  { key: 'due_soon', label: `Due in ${DUE_SOON_WINDOW_DAYS} days`, color: '#1B6FB3' },
+  { key: 'urgent', label: 'Urgent', color: '#8A4FD6' },
+];
+
+function last2HistoryForItem(f, letter) {
   return (f.history || [])
-    .filter((h) => h && (h.action || h.result || h.stageChange))
+    .filter((h) => h && h.itemLetter === letter && (h.action || h.result || h.stageChange))
     .slice()
     .sort((a, b) => (tsMs(b.timestamp) || 0) - (tsMs(a.timestamp) || 0))
     .slice(0, 2)
@@ -222,44 +221,23 @@ function last2History(f) {
       result: cleanArrows(String(h.result || '').trim() || h.action || h.stageChange || ''),
     }));
 }
-function vendorOf(f) {
-  const items = f.activeItems || [];
-  const rep = items.find((it) => it.stage === f.repStage && it.supplierCode);
-  if (rep) return rep.supplierCode;
-  const any = items.find((it) => it.supplierCode);
-  return any ? any.supplierCode : 'No vendor';
-}
-const imgOrderIdFor = (items, images) => {
-  const hit = (items || []).find((it) => it.orderId && images[it.orderId]);
-  return hit ? hit.orderId : null;
-};
-
-const DAILY_SECTIONS = [
-  { key: 'overdue', label: 'Overdue', color: '#C0392B' },
-  { key: 'due_today', label: 'Due today', color: '#B7791F' },
-  { key: 'due_soon', label: `Due in ${DUE_SOON_WINDOW_DAYS} days`, color: '#1B6FB3' },
-  { key: 'urgent', label: 'Urgent', color: '#8A4FD6' },
-];
-const DAILY_PRIORITY = ['overdue', 'due_today', 'due_soon', 'urgent'];
-
-function dailyCard(f, orders, images) {
-  const items = f.activeItems || [];
-  let firstOd = null;
-  for (const it of items) { if (it.orderId && orders[it.orderId]) { firstOd = orders[it.orderId]; break; } }
-  const st = fuStage(f.repStage);
+// DAILY (internal) card — now ONE item (all vendors), matching the dashboard.
+function dailyItemCard(f, item, orders, images) {
+  const od = item.orderId ? orders[item.orderId] : null;
+  const st = fuStage(item.stage);
   return {
-    key: f.id,
+    key: `${f.id}_${item.letter}`,
     number: f.jewelCamNumber || f.id,
-    name: items.map((it) => it.name).filter(Boolean).join(', ') || '—',
-    ao: items.map((it) => it.appOrderNo).filter(Boolean).join(' · '),
-    vendor: vendorOf(f),
+    name: item.name || '—',
+    ao: item.appOrderNo || '',
+    vendor: item.supplierCode || 'No vendor',
     urgent: !!f.urgent,
     stageLabel: st.label,
     stageColor: st.color,
-    chip: metalColorText(firstOd, items[0]),
-    dueMs: f.dueMs,
-    history: last2History(f),
-    imgOrderId: imgOrderIdFor(items, images),
+    chip: metalColorText(od, item),
+    dueMs: typeof item.dueDate === 'number' ? item.dueDate : null,
+    history: last2HistoryForItem(f, item.letter),
+    imgOrderId: (item.orderId && images[item.orderId]) ? item.orderId : null,
   };
 }
 // VENDOR-SAFE card: ONLY vendor-safe fields (no history/assignee/AO/notes).
@@ -313,14 +291,18 @@ function groupReport(followups, { orders, images, variant, vendor, now }) {
     };
     return { variant, vendor, sections, total: Object.values(counts).reduce((n, v) => n + v, 0), counts };
   }
+  // DAILY (internal) — ITEM-LEVEL across ALL vendors, grouped by vendor within
+  // each segment (matches the dashboard's item selection).
   const g = { overdue: [], due_today: [], due_soon: [], urgent: [] };
   followups.forEach((f) => {
     if (f.atRest || f.removed || f.closed) return;
-    // STCH orders live ONLY in the separate STCH report — never the daily one.
-    if (vendorOf(f) === 'STCH') return;
-    const segs = criticalSegments(f, now);
-    const seg = DAILY_PRIORITY.find((p) => segs.includes(p));
-    if (seg) g[seg].push(dailyCard(f, orders, images));
+    (f.activeItems || []).forEach((it) => {
+      if (!VENDOR_OPEN_STAGES.includes(it.stage)) return; // New → Vendor ready
+      const dueMs = typeof it.dueDate === 'number' ? it.dueDate : null;
+      const seg = criticalDueKind({ dueMs }, now) || (f.urgent ? 'urgent' : null);
+      if (!seg) return;
+      g[seg].push(dailyItemCard(f, it, orders, images));
+    });
   });
   const sections = DAILY_SECTIONS.map((s) => {
     const cards = g[s.key];
