@@ -54,7 +54,7 @@ const DAILY_TEMPLATE = 'ajko_daily_report';
 const STCH_TEMPLATE = 'ajko_stch_report';
 // VERIFY GATE — while FALSE the STCH report goes to ADMINS ONLY (never the
 // vendor), so a real STCH PDF can be eyeballed first. Flip true after verifying.
-const STCH_VENDOR_SEND_ENABLED = false;
+const STCH_VENDOR_SEND_ENABLED = true;
 // Guards the manual send trigger (separate key). Never logged / never returned.
 const SEND_TRIGGER_KEY = 'ajko-sendreports-7f3k9q2x';
 // ==========================================================================
