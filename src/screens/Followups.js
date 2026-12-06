@@ -8,13 +8,14 @@ import {
   decorateFollowup, ensureAjkoFollowups, unopenedAjkoCount, addManualItem,
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
-  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason, criticalSegments,
+  openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME,
+  criticalDueKind, isToday,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam, taskDueSoon,
 } from '../utils/followups';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { MetalBar, MetalFilter } from '../components/MetalControls';
-import FollowupCard, { FuChip } from '../components/FollowupCard';
+import FollowupCard, { FuChip, DailyItemCard } from '../components/FollowupCard';
 import TaskCard from '../components/TaskCard';
 import { NoteBlockFull } from '../components/NoteBlock';
 import BottomNav from '../components/BottomNav';
@@ -32,6 +33,11 @@ const GRID_CAP = 3000; // max tiles rendered (keeps the grid snappy)
 // Combined "In vendor's hands" filter — the three stages where the order is with
 // the vendor (for calling). Selected via the special stageKey 'in_vendor'.
 const IN_VENDOR_STAGES = ['team_processed', 'vendor_processed', 'vendor_ready'];
+// Daily/critical item cards use the SAME stage set as the STCH PDF: the piece is
+// still with the vendor (New → Vendor ready). Shop ready / Ready NPD / fulfilled
+// and the tracker-only statuses never appear as a critical card.
+const DAILY_ITEM_STAGES = ['new_order', 'team_processed', 'vendor_processed', 'vendor_ready'];
+const DAY_PRIO = { overdue: 0, due_today: 1, due_soon: 2, urgent: 3 };
 
 export default function Followups() {
   const { profile, isAdmin, isTeam } = useAuth();
@@ -184,60 +190,57 @@ export default function Followups() {
   // live from due dates + flags. `reasons` = id → display pill; `segsById` = id →
   // which segments it belongs to (for the drill-in chips). Computed ALWAYS so the
   // progress bar works even when the mode is off.
-  const dailyData = useMemo(() => {
+  // Daily/critical list is now ITEM-LEVEL (one card per qualifying AO item),
+  // identical to the STCH PDF logic generalised to every vendor: an item shows if
+  // its OWN due date is in the critical window (overdue ≤10d / due today / due in
+  // 3d) or its order is urgent, and its stage is New → Vendor ready. On-hold / PK
+  // / future-scheduled (atRest), removed and closed orders rest OFF the list.
+  const dailyItems = useMemo(() => {
     const now = new Date();
-    const reasons = new Map();
-    const segsById = new Map();
+    const rows = [];
     activeFollowups.forEach((f) => {
-      // On hold / PK and genuinely-scheduled (future-dated task) orders rest OFF
-      // the list (Part A), even if their due date sits in the critical window.
-      if (f.atRest) return;
-      const segs = criticalSegments(f, now);
-      if (!segs.length) return;
-      segsById.set(f.id, segs);
-      reasons.set(f.id, todayReason(f, now));
+      if (f.atRest || f.removed || f.closed) return;
+      (f.activeItems || []).forEach((it) => {
+        if (!DAILY_ITEM_STAGES.includes(it.stage)) return;
+        const dueMs = typeof it.dueDate === 'number' ? it.dueDate : null;
+        const seg = criticalDueKind({ dueMs }, now) || (f.urgent ? 'urgent' : null);
+        if (!seg) return;
+        const handled = (f.history || []).some((h) => isToday(h.timestamp)
+          && (h.source === 'action' || (!h.source && h.action)) && h.itemLetter === it.letter);
+        rows.push({
+          f, item: it, seg, dueMs, handled, key: `${f.id}_${it.letter}`,
+        });
+      });
     });
-    return { reasons, segsById };
+    return rows;
   }, [activeFollowups]);
-  const todayReasons = dailyData.reasons;
-  // DAILY CHECK bar: X of Y HANDLED today (Part A) — a forward stage move OR a
-  // task created/completed/updated today. Bare checks / untouched old tasks don't
-  // count. `atRisk` = on the list with no progress and no active task (slipping).
-  const todayStats = useMemo(() => {
-    let total = 0; let done = 0; let atRisk = 0;
-    activeFollowups.forEach((f) => {
-      if (!todayReasons.has(f.id)) return;
-      total += 1;
-      if (f.handledToday) done += 1;
-      else if (f.atRisk) atRisk += 1;
-    });
-    return { total, done, atRisk };
-  }, [activeFollowups, todayReasons]);
-  // Per-segment counts for the drill-in chips (an order can count in several).
-  const segmentCounts = useMemo(() => {
-    const c = { all: 0, overdue: 0, due_today: 0, due_soon: 0, urgent: 0 };
-    dailyData.segsById.forEach((segs) => {
-      c.all += 1;
-      segs.forEach((s) => { if (c[s] != null) c[s] += 1; });
-    });
-    return c;
-  }, [dailyData]);
 
-  // Vendor layer for the daily list — ONLY official vendor codes that actually
-  // have an order in today's daily pool (so you can work one vendor at a time).
+  // DAILY CHECK bar: X of Y items checked today (an action logged against that
+  // item today). Item-level, so the counts match the item-cards shown.
+  const todayStats = useMemo(() => {
+    const total = dailyItems.length;
+    const done = dailyItems.filter((r) => r.handled).length;
+    return { total, done, atRisk: total - done };
+  }, [dailyItems]);
+  // Per-segment ITEM counts for the drill-in chips.
+  const segmentCounts = useMemo(() => {
+    const c = {
+      all: dailyItems.length, overdue: 0, due_today: 0, due_soon: 0, urgent: 0,
+    };
+    dailyItems.forEach((r) => { if (c[r.seg] != null) c[r.seg] += 1; });
+    return c;
+  }, [dailyItems]);
+
+  // Vendor layer — ONLY official vendor codes that have an ITEM in today's pool.
   const dayVendors = useMemo(() => {
     const official = new Set(channels.map((c) => c.code).filter(Boolean));
     const counts = {};
-    activeFollowups.forEach((f) => {
-      if (!dailyData.segsById.has(f.id)) return;
-      const seen = new Set();
-      (f.activeItems || []).forEach((it) => {
-        const code = it.supplierCode;
-        if (code && official.has(code) && !seen.has(code)) { seen.add(code); counts[code] = (counts[code] || 0) + 1; }
-      });
+    dailyItems.forEach((r) => {
+      const code = r.item.supplierCode;
+      if (code && official.has(code)) counts[code] = (counts[code] || 0) + 1;
     });
     return Object.keys(counts).sort((a, b) => a.localeCompare(b)).map((code) => ({ code, n: counts[code] }));
-  }, [channels, activeFollowups, dailyData]);
+  }, [channels, dailyItems]);
 
   // AJKO order id → its first image URL (for small item thumbnails on cards).
   // Derived from the orders snapshot; never stored on the tracker item.
@@ -325,16 +328,10 @@ export default function Followups() {
     return { total, done: taskList.done.length };
   }, [taskList]);
 
+  // Order-level list for the regular (non-daily) browse view. The daily toggle
+  // renders item-cards from `dailyItemList` instead (see below).
   const list = useMemo(() => {
     let out = activeFollowups;
-    // Daily check sets the POOL; every other filter narrows WITHIN it (never
-    // pulls in orders outside it). A drill-in segment narrows to one segment.
-    if (todayMode) {
-      out = out.filter((f) => todayReasons.has(f.id));
-      if (daySegment !== 'all') out = out.filter((f) => (dailyData.segsById.get(f.id) || []).includes(daySegment));
-      // Vendor layer — work one vendor at a time within the daily list.
-      if (dayVendor) out = out.filter((f) => (f.activeItems || []).some((it) => it.supplierCode === dayVendor));
-    }
     if (hasNote) out = out.filter((f) => Object.keys(f.notesByLetter || {}).length > 0);
     if (urgentOnly) out = out.filter((f) => f.urgent);
     if (vendorFilter) out = out.filter((f) => f.activeItems.some((it) => it.supplierCode === vendorFilter));
@@ -379,16 +376,31 @@ export default function Followups() {
       return ad - bd || byNumberDesc(a, b);
     };
     const base = (urgentOnly || sort === 'due') ? dueAsc : byNumberDesc;
-    // In daily mode, float the at-risk (slipping) orders to the top and sink the
-    // already-handled ones, so attention lands where it's needed first.
-    const cmp = todayMode
-      ? (a, b) => {
-        const rank = (f) => (f.atRisk ? 0 : (f.handledToday ? 2 : 1));
-        return rank(a) - rank(b) || base(a, b);
-      }
-      : base;
-    return out.slice().sort(cmp);
-  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, dailyData, todayReasons, hasNote]);
+    return out.slice().sort(base);
+  }, [activeFollowups, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, hasNote]);
+
+  // Daily toggle = ITEM-LEVEL cards. Same pool as `dailyItems`, narrowed by the
+  // segment chip, vendor chip, metal, stage, urgent, check-status and search —
+  // then sorted by segment priority, then each item's own due date.
+  const dailyItemList = useMemo(() => {
+    let rows = dailyItems;
+    if (daySegment !== 'all') rows = rows.filter((r) => r.seg === daySegment);
+    if (dayVendor) rows = rows.filter((r) => r.item.supplierCode === dayVendor);
+    if (urgentOnly) rows = rows.filter((r) => r.f.urgent);
+    if (metalFilter) rows = rows.filter((r) => r.item.metal === metalFilter);
+    if (stageKey === 'in_vendor') rows = rows.filter((r) => IN_VENDOR_STAGES.includes(r.item.stage));
+    else if (stageKey) rows = rows.filter((r) => r.item.stage === stageKey);
+    if (view === 'pending') rows = rows.filter((r) => !r.handled);
+    if (view === 'checked') rows = rows.filter((r) => r.handled);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const hit = (v) => String(v || '').toLowerCase().includes(q);
+      rows = rows.filter((r) => hit(r.f.jewelCamNumber) || hit(r.f.nickname)
+        || hit(r.item.appOrderNo) || hit(r.item.name) || hit(r.item.supplierCode));
+    }
+    return rows.slice().sort((a, b) => (DAY_PRIO[a.seg] - DAY_PRIO[b.seg])
+      || ((a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs)));
+  }, [dailyItems, daySegment, dayVendor, urgentOnly, metalFilter, stageKey, view, search]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -651,7 +663,11 @@ export default function Followups() {
             </div>
 
             {/* Live count of orders currently visible (updates with filters) */}
-            <div className="fu-count"><b>{list.length}</b> order{list.length === 1 ? '' : 's'} showing</div>
+            <div className="fu-count">
+              {todayMode
+                ? <><b>{dailyItemList.length}</b> item{dailyItemList.length === 1 ? '' : 's'} showing</>
+                : <><b>{list.length}</b> order{list.length === 1 ? '' : 's'} showing</>}
+            </div>
 
             {(() => {
               // Searching a tombstoned (deleted/done) number → report it, not
@@ -667,14 +683,26 @@ export default function Followups() {
                   </div>
                 );
               }
+              if (todayMode) {
+                return dailyItemList.length === 0 ? (
+                  <div className="empty">
+                    <div className="big">✅</div>
+                    All clear — nothing critical or urgent left for today.
+                  </div>
+                ) : (
+                  dailyItemList.map((r) => (
+                    <DailyItemCard key={r.key} f={r.f} item={r.item} actor={{ ...profile, isAdmin }} images={imagesByOrderId} />
+                  ))
+                );
+              }
               return list.length === 0 ? (
                 <div className="empty">
-                  <div className="big">{todayMode ? '✅' : '📋'}</div>
-                  {todayMode ? 'All clear — nothing critical or urgent left for today.' : `Nothing here${search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}`}
+                  <div className="big">📋</div>
+                  {`Nothing here${search || stageKey || view !== 'all' ? ' for this filter' : ' yet'}`}
                 </div>
               ) : (
                 list.map((f) => (
-                  <FollowupCard key={f.id} followup={f} todayReason={todayMode ? todayReasons.get(f.id) : null} dailyFlag={todayMode && todayReasons.has(f.id) ? (f.atRisk ? 'risk' : (f.handledToday ? 'done' : 'open')) : null} images={imagesByOrderId} />
+                  <FollowupCard key={f.id} followup={f} images={imagesByOrderId} />
                 ))
               );
             })()}
