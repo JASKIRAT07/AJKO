@@ -11,7 +11,6 @@ import {
   avatarColor, avatarInitial, relDateTime, eventIcon, eventLabel,
 } from '../utils/historyFormat';
 import { useAuth } from '../context/AuthContext';
-import { useUsers } from '../hooks/useCollections';
 import { MetalBadge } from './Badges';
 import ThumbImage from './ThumbImage';
 import { NoteChip } from './NoteBlock';
@@ -30,15 +29,14 @@ export function FuChip({ stageKey, small }) {
 // Rendered via a PORTAL to <body> so its fixed overlay never resolves against a
 // transformed ancestor card (which otherwise rendered it as a blank screen).
 export function ActionModal({ followup, itemLetter, actor, onClose }) {
-  const { data: users } = useUsers();
-  const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
   const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
+  // Tasks are admins + Harpreet ONLY — others don't get the "Add a task?" option.
+  const canTasks = !!(actor && (actor.isAdmin || actor.role === 'admin' || /harpreet/i.test(actor.name || '')));
   const [action, setAction] = useState('');
   const [result, setResult] = useState('');
   const [newStage, setNewStage] = useState('');
   const [taskNote, setTaskNote] = useState('');
   const [taskDue, setTaskDue] = useState('');
-  const [taskAsg, setTaskAsg] = useState(actor?.id || ''); // assignee defaults to creator
   const [busy, setBusy] = useState(false);
   // Moving a New-order item INTO a processed stage needs due date, where
   // processed and supplier code. We PRE-FILL from whatever the item already has
@@ -76,14 +74,13 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
     }
     setBusy(true);
     try {
-      const asg = staff.find((u) => u.id === taskAsg);
       await logAction(followup.id, {
         action,
         result: result.trim(),
         itemLetter: item.letter,
         newStage,
-        task: taskNote.trim()
-          ? { note: taskNote.trim(), dueDate: taskDue, assigneeId: asg ? asg.id : (actor?.id || ''), assigneeName: asg ? asg.name : (actor?.name || '') }
+        task: (canTasks && taskNote.trim())
+          ? { note: taskNote.trim(), dueDate: taskDue }
           : null,
         itemPatch: needsDetails
           ? { dueDate: new Date(procDue).getTime(), channel: procChannel, supplierCode: procSupplier.trim() }
@@ -138,25 +135,18 @@ export function ActionModal({ followup, itemLetter, actor, onClose }) {
           </div>
         )}
 
-        <div className="field">
-          <label>Add a task? <span className="faint" style={{ fontWeight: 500 }}>(optional)</span></label>
-          <input className="input" autoComplete="off" value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder="e.g. Karigar to send murki designs" />
-          {taskNote.trim() && (
-            <div className="row-2" style={{ marginTop: 8 }}>
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Assign to</label>
-                <select className="select" value={taskAsg} onChange={(e) => setTaskAsg(e.target.value)}>
-                  {!staff.some((u) => u.id === actor?.id) && <option value={actor?.id || ''}>{actor?.name || 'Me'} (me)</option>}
-                  {staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === actor?.id ? ' (me)' : ''}</option>)}
-                </select>
-              </div>
-              <div className="field" style={{ marginBottom: 0 }}>
+        {canTasks && (
+          <div className="field">
+            <label>Add a task? <span className="faint" style={{ fontWeight: 500 }}>(optional)</span></label>
+            <input className="input" autoComplete="off" value={taskNote} onChange={(e) => setTaskNote(e.target.value)} placeholder="e.g. Karigar to send murki designs" />
+            {taskNote.trim() && (
+              <div className="field" style={{ marginTop: 8, marginBottom: 0 }}>
                 <label style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Resurface on</label>
                 <input className="input" autoComplete="off" type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
           <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={onClose}>Cancel</button>

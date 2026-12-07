@@ -75,6 +75,9 @@ function scopeToItem(f, item) {
 export default function Followups() {
   const { profile, isAdmin, isTeam } = useAuth();
   const enabled = isAdmin || isTeam;
+  // Tasks are admins + Harpreet ONLY — view and access. Everyone else never sees
+  // the Tasks tab or any create/complete control.
+  const canTasks = isAdmin || /harpreet/i.test(profile?.name || '');
   const nav = useNavigate();
   const { data: rawOrders } = useOrders(profile);
   const { data: channels } = useChannels(profile);
@@ -482,9 +485,11 @@ export default function Followups() {
           <button type="button" className={mode === 'list' ? 'on' : ''} onClick={() => setMode('list')}>List</button>
           <button type="button" className={mode === 'map' ? 'on' : ''} onClick={() => setMode('map')}>Map</button>
           <button type="button" className={mode === 'notes' ? 'on' : ''} onClick={() => setMode('notes')}>Notes</button>
-          <button type="button" className={mode === 'tasks' ? 'on' : ''} onClick={() => setMode('tasks')}>
-            Tasks{taskList.open.length > 0 && <span className="fu-tab-badge">{taskList.open.length}</span>}
-          </button>
+          {canTasks && (
+            <button type="button" className={mode === 'tasks' ? 'on' : ''} onClick={() => setMode('tasks')}>
+              Tasks{taskList.open.length > 0 && <span className="fu-tab-badge">{taskList.open.length}</span>}
+            </button>
+          )}
         </div>
       </div>
 
@@ -639,8 +644,8 @@ export default function Followups() {
           <MapGrid grid={grid} byNum={byNum} tombstones={tombstoneNums} onTile={openTile} />
         ) : mode === 'notes' ? (
           <NotesView rows={notesList} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
-        ) : mode === 'tasks' ? (
-          <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} users={users} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
+        ) : (mode === 'tasks' && canTasks) ? (
+          <TasksView tasks={taskList} actor={{ ...profile, isAdmin }} onOpen={(num) => nav(`/followups/${encodeURIComponent(jewelCamId(num))}`)} />
         ) : (
           <>
             {/* Filter area */}
@@ -959,79 +964,51 @@ function NotesView({ rows, onOpen }) {
 // tasks primary (dated/overdue first, undated last); done tasks collapse below.
 // Filters (display only): Assigned-to + Created-by (person) and a date view
 // (By due date / Today). They combine. Default = my assigned open tasks.
-function TasksView({ tasks, actor, users, onOpen }) {
-  const [showDone, setShowDone] = useState(false);
-  const [assignedTo, setAssignedTo] = useState('me'); // 'me' | '' (anyone) | userId
-  const [createdBy, setCreatedBy] = useState('');     // '' (anyone) | 'me' | userId
-  const [dateMode, setDateMode] = useState('due');    // 'due' (all, due-sorted) | 'today'
-  const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
-  const myId = actor?.id || '';
+function TasksView({ tasks, actor, onOpen }) {
+  const [q, setQ] = useState(''); // search tasks by order number
 
   if (!tasks.open.length && !tasks.done.length) {
-    return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an item’s Tasks on an order.</div>;
+    return <div className="empty"><div className="big">✅</div>No tasks yet. Add one from an order’s detail.</div>;
   }
 
+  // Search by ORDER number (the Jewel Cam number of the task's follow-up) or nickname.
   const match = (t) => {
-    if (assignedTo === 'me') { if (t.assigneeId !== myId) return false; }
-    else if (assignedTo) { if (t.assigneeId !== assignedTo) return false; }
-    if (createdBy === 'me') { if (t.byId !== myId) return false; }
-    else if (createdBy) { if (t.byId !== createdBy) return false; }
-    if (dateMode === 'today' && !taskDueSoon(t.dueDate)) return false;
-    return true;
+    const s = q.trim().toLowerCase();
+    if (!s) return true;
+    return String(t.jewelCamNumber || '').toLowerCase().includes(s)
+      || String(t.nickname || '').toLowerCase().includes(s);
   };
   const open = tasks.open.filter(match);
   const done = tasks.done.filter(match);
 
   const card = (t) => (
     <TaskCard
-      key={t.id} task={t} followupId={t.orderId} actor={actor} users={users}
+      key={t.id} task={t} followupId={t.orderId} actor={actor}
       showOrder orderNo={t.jewelCamNumber} nickname={t.nickname} repStage={t.repStage}
       onOpenOrder={onOpen}
     />
   );
-  // Insert a "no due date" divider before the first undated task (By-due-date view).
-  const openList = [];
-  let dividerDone = false;
-  open.forEach((t) => {
-    if (dateMode === 'due' && !dividerDone && typeof t.dueDate !== 'number') {
-      dividerDone = true;
-      openList.push(<div key="nodate" className="task-nodate-div">— No due date —</div>);
-    }
-    openList.push(card(t));
-  });
 
   return (
     <div style={{ marginTop: 12 }}>
-      {/* Filters */}
-      <div className="task-filters">
-        <select className="select" value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} title="Assigned to">
-          <option value="me">Assigned to me</option>
-          <option value="">Assigned · anyone</option>
-          {staff.map((u) => <option key={u.id} value={u.id}>Assigned · {u.name}</option>)}
-        </select>
-        <select className="select" value={createdBy} onChange={(e) => setCreatedBy(e.target.value)} title="Created by">
-          <option value="">Created · anyone</option>
-          <option value="me">Created by me</option>
-          {staff.map((u) => <option key={u.id} value={u.id}>Created · {u.name}</option>)}
-        </select>
-        <div className="fu-seg task-date-seg">
-          <button type="button" className={dateMode === 'due' ? 'on' : ''} onClick={() => setDateMode('due')}>By due date</button>
-          <button type="button" className={dateMode === 'today' ? 'on' : ''} onClick={() => setDateMode('today')}>Today</button>
+      <div className="fu-searchbox" style={{ marginBottom: 10 }}>
+        <IcSearch size={16} />
+        <input
+          className="input" style={{ border: 'none', padding: '8px 4px', background: 'transparent' }}
+          autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Search tasks by order number…"
+        />
+      </div>
+      <div className="task-cols">
+        <div className="task-col">
+          <div className="task-col-head task-col-head--open">Open · {open.length}</div>
+          {open.length ? open.map(card) : <p className="faint" style={{ fontSize: 13 }}>No open tasks.</p>}
+        </div>
+        <div className="task-col">
+          <div className="task-col-head task-col-head--done">Done · {done.length}</div>
+          {done.length ? done.map(card) : <p className="faint" style={{ fontSize: 13 }}>No done tasks.</p>}
         </div>
       </div>
-
-      <div className="fu-count"><b>{open.length}</b> open task{open.length === 1 ? '' : 's'}{dateMode === 'today' ? ' · due today / overdue' : ''}</div>
-      {openList}
-      {open.length === 0 && <p className="faint" style={{ fontSize: 13 }}>No open tasks match these filters.</p>}
-
-      {done.length > 0 && (
-        <>
-          <button className="fu-task-donehead" onClick={() => setShowDone((v) => !v)} style={{ marginTop: 14 }}>
-            {showDone ? '▾' : '▸'} Done ({done.length})
-          </button>
-          {showDone && done.map(card)}
-        </>
-      )}
     </div>
   );
 }

@@ -1256,6 +1256,15 @@ body {
 
 /* ===== Assigned TaskCard (shared: order detail + Tasks view) =========== */
 .task-card { margin-bottom: 8px; }
+/* Tasks tab: two columns side by side — Open | Done. */
+.task-cols { display: flex; gap: 10px; align-items: flex-start; }
+.task-col { flex: 1 1 50%; min-width: 0; }
+.task-col-head {
+  font-size: 13px; font-weight: 800; padding: 6px 10px; border-radius: 8px;
+  margin-bottom: 8px; position: sticky; top: 0;
+}
+.task-col-head--open { background: #fef3c7; color: #92400e; }
+.task-col-head--done { background: #dcfce7; color: #166534; }
 .task-card.over { border-left: 4px solid #ef4444; }
 .task-card.done { opacity: .72; }
 .task-card-main { display: flex; align-items: flex-start; gap: 11px; }

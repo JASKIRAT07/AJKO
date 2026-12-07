@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
-  toggleTask, editTask, reassignTask, deleteTask, taskDueSoon,
-  canCompleteTask, canManageTask,
+  toggleTask, editTask, deleteTask, taskDueSoon, canManageTask,
 } from '../utils/followups';
 import { formatDate } from '../utils/format';
 import { avatarColor, avatarInitial, relDateTime } from '../utils/historyFormat';
@@ -13,15 +12,15 @@ const HIST_LABEL = {
 };
 
 // One task — shared by the order-detail Tasks section and the Tasks view.
-// Shows text, order (optional) + nickname + stage, creator, assignee, due, state,
-// completed-by/time, an expandable full per-task history, and permissioned
-// controls (assignee/admin complete; creator/admin edit · reassign · delete).
+// Shows text, order (optional) + nickname + stage, created-by, due, state,
+// completed-by/time, and an expandable full per-task history. No assignee shown
+// (hidden, not wiped). Anyone with Tasks access can complete/reopen (no lock);
+// edit/delete stay creator/admin.
 export default function TaskCard({
-  task, followupId, actor, users = [], showOrder = false,
+  task, followupId, actor, showOrder = false,
   orderNo, nickname, repStage, onOpenOrder,
 }) {
   const [editing, setEditing] = useState(false);
-  const [reassigning, setReassigning] = useState(false);
   const [showHist, setShowHist] = useState(false);
   const [eNote, setENote] = useState(task.note || '');
   const [eDue, setEDue] = useState(task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : '');
@@ -29,13 +28,10 @@ export default function TaskCard({
 
   const due = typeof task.dueDate === 'number';
   const over = due && taskDueSoon(task.dueDate) && !task.done;
-  const canDo = canCompleteTask(task, actor);
   const canManage = canManageTask(task, actor);
-  const staff = (users || []).filter((u) => u.role === 'admin' || u.role === 'team');
   const hist = task.taskHistory || [];
 
   const complete = async () => {
-    if (!canDo) { window.alert(`Only ${task.assigneeName || 'the assignee'} can complete this task.`); return; }
     if (!window.confirm(`Mark this task done?\n\n“${task.note}”`)) return;
     try { await toggleTask(followupId, task.id, true, actor); } catch (e) { window.alert(e.message || e); }
   };
@@ -46,26 +42,21 @@ export default function TaskCard({
     catch (e) { window.alert(e.message || e); }
     setBusy(false);
   };
-  const doReassign = async (u) => {
-    try { await reassignTask(followupId, task.id, { assigneeId: u.id, assigneeName: u.name }, actor); setReassigning(false); }
-    catch (e) { window.alert(e.message || e); }
-  };
   const remove = async () => {
     if (!window.confirm(`Delete this task?\n\n“${task.note}”\n\nThe order history keeps a record that it was deleted.`)) return;
     try { await deleteTask(followupId, task.id, actor); } catch (e) { window.alert(e.message || e); }
   };
 
   const creator = task.byName || task.by || '—';
-  const assignee = task.assigneeName || '—';
 
   return (
     <div className={`card card-tight task-card ${task.done ? 'done' : ''} ${over ? 'over' : ''}`}>
       <div className="task-card-main">
         <button
-          className={`fu-task-check ${task.done ? 'done' : ''} ${!task.done && !canDo ? 'locked' : ''}`}
-          title={task.done ? 'Reopen (assignee/admin)' : (canDo ? 'Mark done' : `Only ${assignee} can complete`)}
+          className={`fu-task-check ${task.done ? 'done' : ''}`}
+          title={task.done ? 'Reopen' : 'Mark done'}
           onClick={() => (task.done ? reopen() : complete())}
-        >{task.done ? '✓' : (!canDo ? '🔒' : '')}</button>
+        >{task.done ? '✓' : ''}</button>
 
         <div className="task-card-body">
           <div className={`task-card-text ${task.done ? 'struck' : ''}`}>{task.note}</div>
@@ -80,14 +71,9 @@ export default function TaskCard({
           )}
 
           <div className="task-card-people">
-            <span className="task-chip-person" title="Creator">
+            <span className="task-chip-person" title="Created by">
               <span className="task-av" style={{ background: avatarColor(creator) }}>{avatarInitial(creator)}</span>
               by {creator}
-            </span>
-            <span className="task-arrow">→</span>
-            <span className="task-chip-person" title="Assignee">
-              <span className="task-av" style={{ background: avatarColor(assignee) }}>{avatarInitial(assignee)}</span>
-              {assignee}
             </span>
           </div>
 
@@ -99,13 +85,12 @@ export default function TaskCard({
           </div>
 
           {/* Controls */}
-          {!editing && !reassigning && (
+          {!editing && (
             <div className="task-card-actions">
               {onOpenOrder && orderNo != null && (
                 <button type="button" className="task-open-order" onClick={() => onOpenOrder(orderNo)}>Open order →</button>
               )}
               {canManage && !task.done && <button type="button" onClick={() => setEditing(true)}>Edit</button>}
-              {canManage && !task.done && staff.length > 0 && <button type="button" onClick={() => setReassigning(true)}>Reassign</button>}
               {canManage && <button type="button" className="danger" onClick={remove}>Delete</button>}
               {hist.length > 0 && <button type="button" onClick={() => setShowHist((v) => !v)}>{showHist ? 'Hide history' : `History (${hist.length})`}</button>}
             </div>
@@ -120,21 +105,6 @@ export default function TaskCard({
                 <button className="btn btn-ghost" style={{ flex: '0 0 auto' }} onClick={() => { setEditing(false); setENote(task.note || ''); }}>Cancel</button>
                 <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={busy || !eNote.trim()} onClick={saveEdit}>Save</button>
               </div>
-            </div>
-          )}
-
-          {/* Reassign picker */}
-          {reassigning && (
-            <div className="task-reassign">
-              <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>Assign to:</div>
-              <div className="task-reassign-list">
-                {staff.map((u) => (
-                  <button key={u.id} type="button" className={`task-asg-opt ${u.id === task.assigneeId ? 'on' : ''}`} onClick={() => doReassign(u)}>
-                    {u.name} <span className="faint">· {u.role}</span>
-                  </button>
-                ))}
-              </div>
-              <button className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => setReassigning(false)}>Cancel</button>
             </div>
           )}
 

@@ -920,9 +920,10 @@ export async function bulkChangeStage(followups, targetStage, actor) {
 // transactional read-modify-write below is safe. Every change also appends an
 // order-history entry (source:'edit' → never counts as "checked today").
 
-export function canCompleteTask(task, actor) {
-  if (!task || !actor) return false;
-  return isAdminActor(actor) || (!!actor.id && actor.id === task.assigneeId);
+// No lock: anyone who can access the Tasks area (admins + Harpreet) may complete
+// or reopen ANY task, not only its original assignee.
+export function canCompleteTask() {
+  return true;
 }
 export function canManageTask(task, actor) {
   if (!task || !actor) return false;

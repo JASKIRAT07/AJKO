@@ -99,7 +99,6 @@ export default function FollowupDetail() {
     });
     return enriched.reverse(); // newest first
   }, [f, history]);
-  const staffUsers = useMemo(() => (users || []).filter((u) => u.role === 'admin' || u.role === 'team'), [users]);
   // Item letters with a pending deletion request (staff → admin approval).
   const pendingDelete = useMemo(() => new Set(
     delReqs.filter((r) => r.followupId === fid && r.status === 'pending').map((r) => r.itemLetter),
@@ -244,7 +243,7 @@ export default function FollowupDetail() {
                   <ItemTasks
                     fid={fid} item={it}
                     tasks={(f.tasks || []).filter((t) => (t.itemLetter || f.firstActiveLetter) === it.letter)}
-                    actor={{ ...profile, isAdmin }} users={users} staffUsers={staffUsers} profile={profile}
+                    actor={{ ...profile, isAdmin }} profile={profile}
                   />
                 </>
               )}
@@ -381,27 +380,26 @@ function ItemNote({ note }) {
 }
 
 // This item's TASKS — add-form (fixed to this item) + its open/done tasks.
-function ItemTasks({ fid, item, tasks, actor, users, staffUsers, profile }) {
+// Tasks are admins + Harpreet ONLY (view + access): everyone else sees nothing
+// here. A task = text + due date (no assignee picker; creator set automatically).
+function ItemTasks({ fid, item, tasks, actor, profile }) {
   const [text, setText] = useState('');
   const [due, setDue] = useState('');
-  const [asg, setAsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [showDone, setShowDone] = useState(false);
+  const canTasks = !!(profile && (profile.role === 'admin' || /harpreet/i.test(profile.name || '')));
   const open = tasks.filter((t) => !t.done);
   const done = tasks.filter((t) => t.done);
   const add = async () => {
     if (!text.trim()) return;
     setBusy(true);
-    const a = asg ? (users || []).find((u) => u.id === asg) : null;
     try {
-      await addTask(fid, {
-        note: text, dueDate: due || null, itemLetter: item.letter,
-        assigneeId: a ? a.id : (profile?.id || ''), assigneeName: a ? a.name : (profile?.name || ''),
-      }, actor);
-      setText(''); setDue(''); setAsg('');
+      await addTask(fid, { note: text, dueDate: due || null, itemLetter: item.letter }, actor);
+      setText(''); setDue('');
     } catch (e) { alert(`Could not add task: ${e.message || e}`); }
     setBusy(false);
   };
+  if (!canTasks) return null; // tasks hidden entirely for everyone except admins + Harpreet
   return (
     <div className="item-sub">
       <div className="item-sub-head">✅ Tasks{open.length > 0 ? ` · ${open.length} open` : ''}</div>
@@ -409,21 +407,17 @@ function ItemTasks({ fid, item, tasks, actor, users, staffUsers, profile }) {
         <input className="input" value={text} onChange={(e) => setText(e.target.value)}
           placeholder={`Task for item ${item.letter}…`} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} style={{ flex: '1 1 110px' }} />
-          <select className="select" value={asg} onChange={(e) => setAsg(e.target.value)} style={{ flex: '1 1 110px' }}>
-            <option value="">Assign to me</option>
-            {staffUsers.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === profile?.id ? ' (me)' : ''}</option>)}
-          </select>
+          <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} style={{ flex: '1 1 140px' }} />
           <button className="btn btn-primary" style={{ flex: '0 0 auto' }} disabled={busy || !text.trim()} onClick={add}>{busy ? 'Adding…' : '+ Add'}</button>
         </div>
       </div>
-      {open.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} users={users} />)}
+      {open.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} />)}
       {done.length > 0 && (
         <button className="fu-task-donehead" onClick={() => setShowDone((v) => !v)}>
           {showDone ? '▾' : '▸'} Done ({done.length})
         </button>
       )}
-      {showDone && done.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} users={users} />)}
+      {showDone && done.map((t) => <TaskCard key={t.id} task={t} followupId={fid} actor={actor} />)}
     </div>
   );
 }
