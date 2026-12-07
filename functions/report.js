@@ -171,8 +171,10 @@ async function buildAndSend() {
     const closed = items.every((it) => FU_TERMINAL.includes(it.stage) || it.stage === 'customer_cancelled');
     if (parked || allTasksFuture || closed) return;
 
-    // Daily check — ITEM-LEVEL, identical to the dashboard's dailyItems.
+    // Daily check — ITEM-LEVEL, identical to the dashboard's DAILY mode: NON-STCH
+    // only (STCH has its own report + its own dashboard mode).
     items.forEach((it) => {
+      if (it.supplierCode === 'STCH') return; // exclude STCH — daily report is non-STCH
       if (!DAILY_ITEM_STAGES.includes(it.stage)) return;
       const dueMs = typeof it.dueDate === 'number' ? it.dueDate : null;
       const seg = dueKindOf(dueMs, todayIdx) || (f.urgent ? 'urgent' : null);
