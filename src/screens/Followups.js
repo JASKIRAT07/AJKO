@@ -161,6 +161,7 @@ export default function Followups() {
   // Daily-check work-mode toggle (work the day's critical + urgent list). Doesn't
   // auto-lock filters. `daySegment` drills into one segment within that list.
   const [todayMode, setTodayMode] = useState(!!s0.todayMode);
+  const [dailyScope, setDailyScope] = useState(s0.dailyScope === 'stch' ? 'stch' : 'daily'); // which list: non-STCH daily | STCH only
   const [daySegment, setDaySegment] = useState(s0.daySegment || 'all'); // all|overdue|due_today|due_soon|urgent
   const [dayVendor, setDayVendor] = useState(s0.dayVendor || ''); // vendor layer inside the daily list ('' = all)
   const [hasNote, setHasNote] = useState(!!s0.hasNote); // only orders with a diary note
@@ -168,10 +169,10 @@ export default function Followups() {
   useEffect(() => {
     try {
       sessionStorage.setItem('ajko_tracker_filters', JSON.stringify({
-        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, hasNote,
+        mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, dailyScope, daySegment, dayVendor, hasNote,
       }));
     } catch (e) { /* storage unavailable — ignore */ }
-  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, daySegment, dayVendor, hasNote]);
+  }, [mode, view, stageKey, search, sort, urgentOnly, vendorFilter, metalFilter, todayMode, dailyScope, daySegment, dayVendor, hasNote]);
 
   // Reset EVERY active tracker filter to its default in one tap (Clear filters).
   // Leaves the Daily work-mode toggle and List/Map/Notes/Tasks mode as they are.
@@ -248,32 +249,38 @@ export default function Followups() {
     return rows;
   }, [activeFollowups]);
 
-  // DAILY CHECK bar: X of Y items checked today (an action logged against that
-  // item today). Item-level, so the counts match the item-cards shown.
-  const todayStats = useMemo(() => {
-    const total = dailyItems.length;
-    const done = dailyItems.filter((r) => r.handled).length;
-    return { total, done, atRisk: total - done };
-  }, [dailyItems]);
-  // Per-segment ITEM counts for the drill-in chips.
+  // Split the daily pool into the two modes that mirror the PDFs: DAILY = every
+  // non-STCH item (= daily PDF), STCH = STCH items only (= STCH PDF).
+  const dailyItemsDaily = useMemo(() => dailyItems.filter((r) => r.item.supplierCode !== 'STCH'), [dailyItems]);
+  const dailyItemsStch = useMemo(() => dailyItems.filter((r) => r.item.supplierCode === 'STCH'), [dailyItems]);
+  // The items the active mode works on.
+  const scopeItems = dailyScope === 'stch' ? dailyItemsStch : dailyItemsDaily;
+
+  // Two bars: X of Y items checked today, each counting only its own mode.
+  const mkStats = (rows) => ({ total: rows.length, done: rows.filter((r) => r.handled).length });
+  const dailyStats = useMemo(() => mkStats(dailyItemsDaily), [dailyItemsDaily]);
+  const stchStats = useMemo(() => mkStats(dailyItemsStch), [dailyItemsStch]);
+
+  // Per-segment ITEM counts for the drill-in chips — for the ACTIVE mode.
   const segmentCounts = useMemo(() => {
     const c = {
-      all: dailyItems.length, overdue: 0, due_today: 0, due_soon: 0, urgent: 0,
+      all: scopeItems.length, overdue: 0, due_today: 0, due_soon: 0, urgent: 0,
     };
-    dailyItems.forEach((r) => { if (c[r.seg] != null) c[r.seg] += 1; });
+    scopeItems.forEach((r) => { if (c[r.seg] != null) c[r.seg] += 1; });
     return c;
-  }, [dailyItems]);
+  }, [scopeItems]);
 
-  // Vendor layer — ONLY official vendor codes that have an ITEM in today's pool.
+  // Vendor layer — DAILY mode only (STCH mode has one vendor, so no chips).
+  // Official vendor codes (never STCH) that have an item in the daily pool.
   const dayVendors = useMemo(() => {
     const official = new Set(channels.map((c) => c.code).filter(Boolean));
     const counts = {};
-    dailyItems.forEach((r) => {
+    dailyItemsDaily.forEach((r) => {
       const code = r.item.supplierCode;
       if (code && official.has(code)) counts[code] = (counts[code] || 0) + 1;
     });
     return Object.keys(counts).sort((a, b) => a.localeCompare(b)).map((code) => ({ code, n: counts[code] }));
-  }, [channels, dailyItems]);
+  }, [channels, dailyItemsDaily]);
 
   // AJKO order id → its first image URL (for small item thumbnails on cards).
   // Derived from the orders snapshot; never stored on the tracker item.
@@ -416,9 +423,10 @@ export default function Followups() {
   // segment chip, vendor chip, metal, stage, urgent, check-status and search —
   // then sorted by segment priority, then each item's own due date.
   const dailyItemList = useMemo(() => {
-    let rows = dailyItems;
+    let rows = scopeItems; // active mode: non-STCH daily OR STCH only
     if (daySegment !== 'all') rows = rows.filter((r) => r.seg === daySegment);
-    if (dayVendor) rows = rows.filter((r) => r.item.supplierCode === dayVendor);
+    // Vendor layer applies in DAILY mode only (STCH mode has the single vendor).
+    if (dailyScope === 'daily' && dayVendor) rows = rows.filter((r) => r.item.supplierCode === dayVendor);
     if (urgentOnly) rows = rows.filter((r) => r.f.urgent);
     if (metalFilter) rows = rows.filter((r) => r.item.metal === metalFilter);
     if (stageKey === 'in_vendor') rows = rows.filter((r) => IN_VENDOR_STAGES.includes(r.item.stage));
@@ -433,7 +441,7 @@ export default function Followups() {
     }
     return rows.slice().sort((a, b) => (DAY_PRIO[a.seg] - DAY_PRIO[b.seg])
       || ((a.dueMs == null ? Infinity : a.dueMs) - (b.dueMs == null ? Infinity : b.dueMs)));
-  }, [dailyItems, daySegment, dayVendor, urgentOnly, metalFilter, stageKey, view, search]);
+  }, [scopeItems, dailyScope, daySegment, dayVendor, urgentOnly, metalFilter, stageKey, view, search]);
 
   const unopened = unopenedAjkoCount(rawOrders, rawFollowups);
 
@@ -536,25 +544,58 @@ export default function Followups() {
           </div>
         </div>
 
-        {/* Daily check: HANDLED-today progress bar (~60%) + on/off toggle (~40%) */}
-        <div className="today-row">
-          <div className="fu-progress-wrap today-bar">
-            <div className="fu-progress-head">
-              <span className="today-bar-label">🎯 Daily check</span>
-              <span className="today-bar-count"><b>{todayStats.done}</b> of {todayStats.total} handled today</span>
+        {/* Daily check — split into two modes (one active at a time), mirroring the
+            two PDFs: DAILY (left, ~70%) = non-STCH critical items; STCH (right,
+            ~30%) = STCH critical items. Each has its own X-of-Y bar + toggle. */}
+        <div className="today-row today-row--split">
+          {/* DAILY (left) */}
+          <div className="today-half today-half--daily">
+            <div className="fu-progress-wrap today-bar">
+              <div className="fu-progress-head">
+                <span className="today-bar-label">🎯 Daily check</span>
+                <span className="today-bar-count"><b>{dailyStats.done}</b> of {dailyStats.total} handled</span>
+              </div>
+              <div className="fu-progress today-prog">
+                <div className="fu-progress-fill today-fill" style={{ width: `${dailyStats.total ? (dailyStats.done / dailyStats.total) * 100 : 0}%` }} />
+              </div>
             </div>
-            <div className="fu-progress today-prog">
-              <div className="fu-progress-fill today-fill" style={{ width: `${todayStats.total ? (todayStats.done / todayStats.total) * 100 : 0}%` }} />
-            </div>
+            <button
+              type="button"
+              className={`today-toggle ${todayMode && dailyScope === 'daily' ? 'on' : ''}`}
+              title="Work the day's non-STCH critical list"
+              onClick={() => {
+                const active = todayMode && dailyScope === 'daily';
+                if (active) { setTodayMode(false); return; }
+                setTodayMode(true); setDailyScope('daily'); setMode('list'); setDaySegment('all'); setDayVendor('');
+              }}
+            >
+              {todayMode && dailyScope === 'daily' ? '✓ Daily on' : `🎯 Daily${dailyStats.total ? ` · ${dailyStats.total}` : ''}`}
+            </button>
           </div>
-          <button
-            type="button"
-            className={`today-toggle ${todayMode ? 'on' : ''}`}
-            title="Work the day's critical + urgent list"
-            onClick={() => { const next = !todayMode; setTodayMode(next); if (next) { setMode('list'); setDaySegment('all'); setDayVendor(''); } }}
-          >
-            {todayMode ? '✓ Daily on' : `🎯 Daily${todayStats.total ? ` · ${todayStats.total}` : ''}`}
-          </button>
+          {/* STCH (right) */}
+          <div className="today-half today-half--stch">
+            <div className="fu-progress-wrap today-bar stch-bar">
+              <div className="fu-progress-head">
+                <span className="today-bar-label">💎 STCH</span>
+                <span className="today-bar-count"><b>{stchStats.done}</b>/{stchStats.total}</span>
+              </div>
+              <div className="fu-progress today-prog">
+                <div className="fu-progress-fill stch-fill" style={{ width: `${stchStats.total ? (stchStats.done / stchStats.total) * 100 : 0}%` }} />
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`today-toggle stch-toggle ${todayMode && dailyScope === 'stch' ? 'on' : ''}`}
+              title="Work the STCH critical list"
+              onClick={() => {
+                const active = todayMode && dailyScope === 'stch';
+                if (active) { setTodayMode(false); return; }
+                setTodayMode(true); setDailyScope('stch'); setMode('list'); setDaySegment('all'); setDayVendor('');
+              }}
+            >
+              {todayMode && dailyScope === 'stch' ? '✓ on' : 'STCH'}
+            </button>
+          </div>
         </div>
 
         {/* Daily filters (segment + vendor) — grouped in a thin bordered box so
@@ -579,7 +620,7 @@ export default function Followups() {
                 </button>
               ))}
             </div>
-            {dayVendors.length > 0 && (
+            {dailyScope === 'daily' && dayVendors.length > 0 && (
               <div className="day-seg-row day-vendor-row">
                 <button type="button" className={`day-seg ${!dayVendor ? 'on' : ''}`} onClick={() => setDayVendor('')}>
                   👥 All vendors · {segmentCounts.all}
