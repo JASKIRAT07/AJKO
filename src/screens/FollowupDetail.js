@@ -8,7 +8,7 @@ import { formatDateTime, formatDate, initials } from '../utils/format';
 import {
   decorateFollowup, setFollowupAssignee, setFollowupNickname, setFollowupUrgent,
   addTask, deleteFollowupItem, updateManualItem, FU_CHANNELS,
-  createDeleteRequest, fuStage, FU_STAGES,
+  createDeleteRequest, fuStage, FU_STAGES, canAccessTasks,
 } from '../utils/followups';
 import { STAGE_COLORS } from '../utils/stageColors';
 import { FuChip, ActionModal } from '../components/FollowupCard';
@@ -387,7 +387,7 @@ function ItemTasks({ fid, item, tasks, actor, profile }) {
   const [due, setDue] = useState('');
   const [busy, setBusy] = useState(false);
   const [showDone, setShowDone] = useState(false);
-  const canTasks = !!(profile && (profile.role === 'admin' || /harpreet/i.test(profile.name || '')));
+  const canTasks = canAccessTasks(profile);
   const open = tasks.filter((t) => !t.done);
   const done = tasks.filter((t) => t.done);
   const add = async () => {

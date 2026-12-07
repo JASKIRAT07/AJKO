@@ -920,6 +920,16 @@ export async function bulkChangeStage(followups, targetStage, actor) {
 // transactional read-modify-write below is safe. Every change also appends an
 // order-history entry (source:'edit' → never counts as "checked today").
 
+// Who may VIEW + ACCESS the Tasks feature: admins + Harpreet ONLY. Harpreet's
+// account name is "HRPT" (code TM-03), so match that too — not just "Harpreet".
+const HARPREET_USER_ID = 'ui1e6eUzIl3vjFwRR0yS';
+export function canAccessTasks(actor) {
+  if (!actor) return false;
+  if (actor.isAdmin || actor.role === 'admin') return true;
+  if (actor.id && actor.id === HARPREET_USER_ID) return true;
+  return /harpreet|hrpt/i.test(`${actor.name || ''} ${actor.code || ''}`);
+}
+
 // No lock: anyone who can access the Tasks area (admins + Harpreet) may complete
 // or reopen ANY task, not only its original assignee.
 export function canCompleteTask() {

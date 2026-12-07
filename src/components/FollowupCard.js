@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../utils/format';
 import {
   fuStage, FU_ACTIONS, FU_ALL_STAGES, FU_CHANNELS, logAction, jewelCamId,
-  setFollowupUrgent, istDayIndex,
+  setFollowupUrgent, istDayIndex, canAccessTasks,
 } from '../utils/followups';
 import { stageGlowStyle } from '../utils/stageColors';
 import {
@@ -31,7 +31,7 @@ export function FuChip({ stageKey, small }) {
 export function ActionModal({ followup, itemLetter, actor, onClose }) {
   const item = (followup.items || []).find((it) => it.letter === itemLetter) || (followup.items || [])[0];
   // Tasks are admins + Harpreet ONLY — others don't get the "Add a task?" option.
-  const canTasks = !!(actor && (actor.isAdmin || actor.role === 'admin' || /harpreet/i.test(actor.name || '')));
+  const canTasks = canAccessTasks(actor);
   const [action, setAction] = useState('');
   const [result, setResult] = useState('');
   const [newStage, setNewStage] = useState('');

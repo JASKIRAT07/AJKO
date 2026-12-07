@@ -892,6 +892,11 @@ body {
 }
 .fu-reports-menu button:hover, .fu-reports-menu button:active { background: #f4f2ef; }
 
+/* Metal filter row — chips on the left, Clear-filters button fills the right. */
+.fu-metal-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fu-metal-line > :first-child { flex: 1 1 auto; min-width: 0; }
+.fu-metal-line .fu-clear-btn { flex: 0 0 auto; }
+
 /* Clear-filters button — one-tap reset of every active tracker filter. */
 .fu-clear-row { display: flex; justify-content: flex-end; margin-bottom: 6px; }
 .fu-clear-btn {

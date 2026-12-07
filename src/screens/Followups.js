@@ -9,7 +9,7 @@ import {
   FU_OPEN_STAGES, FU_BOX_STAGES, FU_STAGES, FU_CHANNELS, fuStage, jewelCamId,
   FU_CONFIG_ID, planRange, autoOpenMissing,
   openSeriesNumber, numOf, DEFAULT_ASSIGNEE_NAME, todayReason,
-  criticalDueKind, isToday,
+  criticalDueKind, isToday, canAccessTasks,
   FU_ALL_STAGES, bulkChangeStage, RANGE_FROM, logLastJewelCam, taskDueSoon,
 } from '../utils/followups';
 import { relDateTime, avatarColor, avatarInitial } from '../utils/historyFormat';
@@ -77,7 +77,7 @@ export default function Followups() {
   const enabled = isAdmin || isTeam;
   // Tasks are admins + Harpreet ONLY — view and access. Everyone else never sees
   // the Tasks tab or any create/complete control.
-  const canTasks = isAdmin || /harpreet/i.test(profile?.name || '');
+  const canTasks = canAccessTasks({ ...profile, isAdmin });
   const nav = useNavigate();
   const { data: rawOrders } = useOrders(profile);
   const { data: channels } = useChannels(profile);
@@ -650,18 +650,6 @@ export default function Followups() {
           <>
             {/* Filter area */}
             <div className="fu-filters">
-              {/* One-tap reset of every active filter back to default. */}
-              <div className="fu-clear-row">
-                <button
-                  type="button"
-                  className="fu-clear-btn"
-                  onClick={clearFilters}
-                  disabled={!filtersActive}
-                  title="Reset every filter to default"
-                >
-                  ✕ Clear filters
-                </button>
-              </div>
               {/* Check status */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Check status</div>
@@ -700,10 +688,21 @@ export default function Followups() {
                 ))}
               </div>
 
-              {/* Metal filter */}
+              {/* Metal filter — Clear-filters button fills the empty space on the right. */}
               <div className="fu-filter-block">
                 <div className="fu-filter-label">Metal</div>
-                <MetalFilter value={metalFilter} onChange={setMetalFilter} />
+                <div className="fu-metal-line">
+                  <MetalFilter value={metalFilter} onChange={setMetalFilter} />
+                  <button
+                    type="button"
+                    className="fu-clear-btn"
+                    onClick={clearFilters}
+                    disabled={!filtersActive}
+                    title="Reset every filter to default"
+                  >
+                    ✕ Clear filters
+                  </button>
+                </div>
               </div>
 
               {/* Vendor-wise filter + one-tap Call (reuses Do Calls) */}
