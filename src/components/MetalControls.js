@@ -7,6 +7,7 @@ export const METAL_UI = {
   Gold: { color: '#C9A227', dark: '#8f6f12', soft: '#FBF4DE' },
   Silver: { color: '#9AA3AD', dark: '#5f6a75', soft: '#F1F3F5' },
   Diamond: { color: '#6FB6E8', dark: '#2E86C1', soft: '#EAF5FD' },
+  Tamba: { color: '#B87333', dark: '#8a5320', soft: '#F6E9DC' }, // copper / bronze
 };
 
 // Segmented CREATE selector — the big coloured bar used in the new-order form

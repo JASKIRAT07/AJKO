@@ -27,14 +27,15 @@ export function EditedBadge() {
   );
 }
 
-// Metal of the piece — Gold / Silver / Diamond. A distinct metallic pill, kept
-// visually separate from the STAGE colours so the two are never confused.
+// Metal of the piece — Gold / Silver / Diamond / Tamba. A distinct metallic pill,
+// kept visually separate from the STAGE colours so the two are never confused.
 // Renders NOTHING when no metal is set (existing orders stay graceful).
 export function MetalBadge({ metal, small }) {
   const M = {
     Gold: { label: 'GOLD', bg: 'linear-gradient(135deg,#D9A62B,#9A6A12)', fg: '#fff', ring: '#7a5410' },
     Silver: { label: 'SILVER', bg: 'linear-gradient(135deg,#AEB6BF,#6B7681)', fg: '#fff', ring: '#59626c' },
     Diamond: { label: 'DIAMOND', bg: 'linear-gradient(135deg,#EAF4FF,#C2E2FF)', fg: '#15558f', ring: '#9cc9f5' },
+    Tamba: { label: 'TAMBA', bg: 'linear-gradient(135deg,#C8843C,#8A5320)', fg: '#fff', ring: '#6e3f17' },
   }[metal];
   if (!M) return null;
   return (

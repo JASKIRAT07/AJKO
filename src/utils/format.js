@@ -104,7 +104,9 @@ export const LOOK_OPTIONS = ['Antique', 'Golden', 'Patiala antique', 'Goldenish 
 // Metal of the piece — purely additive. Optional on every order/item; an order
 // with no metal set simply shows no metal badge. Kept separate from stage so the
 // two are never confused (metal = a small labelled pill, not the stage strip).
-export const METAL_OPTIONS = ['Gold', 'Silver', 'Diamond'];
+// Tamba (copper) is a STANDARD metal — it behaves exactly like Gold/Silver
+// (normal weight field, full purity list), never like Diamond (no colour/carat).
+export const METAL_OPTIONS = ['Gold', 'Silver', 'Diamond', 'Tamba'];
 
 // Purity narrows by metal. Gold (and "not set") keep the full PURITY_OPTIONS
 // above — UNCHANGED. Diamond is limited to 18kt/14kt; Silver has its own single
@@ -113,9 +115,12 @@ export const DIAMOND_PURITY_OPTIONS = ['18kt', '14kt'];
 // Diamond gold-tone options (shown only for Diamond orders).
 export const DIAMOND_COLORS = ['Rose gold', 'Yellow', 'White'];
 export const SILVER_PURITY_OPTIONS = ['Silver'];
+// Tamba (copper) has its own single purity value, mirroring Silver.
+export const TAMBA_PURITY_OPTIONS = ['Tamba'];
 export function purityOptionsForMetal(metal) {
   if (metal === 'Diamond') return DIAMOND_PURITY_OPTIONS;
   if (metal === 'Silver') return SILVER_PURITY_OPTIONS;
+  if (metal === 'Tamba') return TAMBA_PURITY_OPTIONS;
   return PURITY_OPTIONS; // Gold or not-set → existing full list
 }
 

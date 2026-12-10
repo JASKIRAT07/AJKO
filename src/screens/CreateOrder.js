@@ -81,8 +81,10 @@ export default function CreateOrder() {
   // a carat field. Silver narrows purity to "Silver" and hides look/finish+type.
   const isDiamond = form.metal === 'Diamond';
   const isSilver = form.metal === 'Silver';
-  const isGoldOrUnset = !isDiamond && !isSilver; // Gold or "Not set" → unchanged form
   const metalPurityOptions = purityOptionsForMetal(form.metal);
+  // Purity shows the full dropdown (+ custom) only for Gold / not-set. Diamond,
+  // Silver and Tamba each narrow to their own fixed list with no custom option.
+  const purityIsFull = metalPurityOptions === PURITY_OPTIONS;
   // When a metal is picked, tint the whole form by overriding the --primary
   // family for this view only (buttons, focus rings, req marks, section titles).
   const acc = METAL_UI[form.metal];
@@ -341,7 +343,7 @@ export default function CreateOrder() {
             <input className="input" autoComplete="off" type="number" value={form.pieces} onChange={(e) => set('pieces', e.target.value)} placeholder="—" /></div>
         </div>
 
-        {isGoldOrUnset ? (
+        {purityIsFull ? (
           // Gold / not-set → existing purity dropdown (full options + custom), UNCHANGED.
           <DropdownField label="Purity" req options={PURITY_OPTIONS} value={form.purity} custom={customPurity}
             onSelect={(v) => { if (v === '__custom') { setCustomPurity(true); set('purity', ''); } else { setCustomPurity(false); set('purity', v); } }}
