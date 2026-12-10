@@ -178,7 +178,18 @@ a { color: inherit; text-decoration: none; }
 
 /* bottom nav */
 .bottom-nav {
-  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 0; left: 50%;
+  /* iOS Safari fix: a plain position:fixed bottom bar drifts and gets stuck
+     mid-screen during momentum scroll / while the address bar shows-hides.
+     Promoting it to its own GPU compositing layer (translate3d + will-change +
+     backface-visibility) makes Safari paint it independently of the scrolling
+     content, so it stays glued to the bottom. The translateX(-50%) centring is
+     folded into the 3d transform. */
+  transform: translate3d(-50%, 0, 0);
+  -webkit-transform: translate3d(-50%, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   width: 100%; max-width: var(--maxw); z-index: 35;
   display: flex; justify-content: space-between;
   /* Solid (no backdrop-filter): a blurred position:fixed bar sticks/jumps mid-
