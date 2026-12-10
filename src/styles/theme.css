@@ -252,10 +252,19 @@ a { color: inherit; text-decoration: none; }
 .msg .meta { font-size: 11px; opacity: .65; margin-top: 4px; }
 
 .input-bar {
-  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 0; left: 50%;
+  /* Same iOS Safari fix as .bottom-nav: own GPU compositing layer so the fixed
+     bar stays pinned to the bottom instead of drifting mid-scroll. The blurred
+     backdrop-filter is dropped for the same reason (it made the bar stick/jump
+     on iOS); the solid near-white bg reads the same behind the near-opaque bar. */
+  transform: translate3d(-50%, 0, 0);
+  -webkit-transform: translate3d(-50%, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   width: 100%; max-width: var(--maxw); z-index: 36;
   display: flex; align-items: center; gap: 8px; padding: 10px 12px max(10px, env(safe-area-inset-bottom));
-  background: rgba(255,255,255,.95); backdrop-filter: blur(14px); border-top: 1px solid var(--line);
+  background: #fff; border-top: 1px solid var(--line);
 }
 .input-bar .input { border-radius: 22px; padding: 11px 16px; }
 .round-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; font-size: 20px; }
